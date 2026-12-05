@@ -18,6 +18,8 @@ use crate::parties::{Roles, TicketAssignee, TicketParty, TicketProject};
 
 static LANG: Embedded = laravel::embed!("resources/lang");
 
+// The steps of `database/migrations` (eleven, as the PHP twin's). The compile cache can't see
+// the directory: adding a step changes this comment too.
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 /// Registers tickets. Name the host models in their roles:

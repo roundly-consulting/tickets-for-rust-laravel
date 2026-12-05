@@ -173,3 +173,21 @@ async fn the_text_rules_match_the_php_twin(app: Application) -> laravel::Result<
     assert_eq!(common::php_json(&actual), golden("text.json"));
     Ok(())
 }
+
+// A13: the PHP twin's `0011` moves MySQL instants to `DATETIME`; the steps stay aligned.
+#[laravel::test(app = common::create)]
+async fn the_migration_steps_match_the_php_twin(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let ran: Vec<String> = laravel::db::table("migrations")
+        .order_by(laravel::db::col("id").asc())
+        .pluck("migration")
+        .await?;
+    let ours: Vec<&String> = ran.iter().filter(|name| name.contains("ticket")).collect();
+    assert_eq!(ours.len(), 11, "{ours:?}");
+    assert!(
+        ours.last()
+            .is_some_and(|name| name.ends_with("store_ticket_instants_as_datetime")),
+        "{ours:?}"
+    );
+    Ok(())
+}
