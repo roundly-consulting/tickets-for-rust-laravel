@@ -1,0 +1,31 @@
+//! Internal building blocks shared by the actions.
+
+pub(crate) mod access;
+pub(crate) mod activity;
+pub mod actor;
+pub(crate) mod attachments;
+pub(crate) mod automation;
+pub(crate) mod category_input;
+pub(crate) mod comments;
+pub(crate) mod context;
+pub(crate) mod dates;
+pub(crate) mod doctor;
+pub mod durations;
+pub(crate) mod field_input;
+pub(crate) mod fields;
+pub(crate) mod guests;
+pub(crate) mod input;
+pub(crate) mod links;
+pub(crate) mod locks;
+pub mod mail_text;
+pub(crate) mod outbox;
+pub(crate) mod references;
+pub(crate) mod rules;
+pub(crate) mod start;
+pub(crate) mod status;
+pub(crate) mod tagging;
+pub(crate) mod tags;
+pub(crate) mod text;
+pub(crate) mod tree;
+pub(crate) mod visibility;
+pub(crate) mod watch;
