@@ -195,6 +195,7 @@ pub fn configure_with(envs: &[(&str, &str)]) -> ApplicationBuilder {
         providers.add(CommentsServiceProvider);
         providers.add(LifecycleServiceProvider::new().subject::<Ticket>());
         providers.add(AttributesServiceProvider::new());
+        providers.add(query_builder_for_rust_laravel::QueryBuilderServiceProvider);
         providers.add(provider());
     })
     .with_envs(environment(envs))

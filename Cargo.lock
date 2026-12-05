@@ -12,6 +12,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "addresses-for-rust-laravel"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+ "package-toolkit-for-rust-laravel",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -598,6 +609,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "connections-for-rust-laravel"
+version = "0.1.0"
+dependencies = [
+ "enums-for-rust-laravel",
+ "laravel-rust",
+ "package-toolkit-for-rust-laravel",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "console"
 version = "0.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -614,6 +637,22 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "contacts-for-rust-laravel"
+version = "0.1.0"
+dependencies = [
+ "addresses-for-rust-laravel",
+ "connections-for-rust-laravel",
+ "crypto-for-rust-laravel",
+ "idna",
+ "laravel-rust",
+ "package-toolkit-for-rust-laravel",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "cookie"
@@ -2459,6 +2498,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "teams-for-rust-laravel",
  "thiserror",
  "tokio",
 ]
@@ -2759,6 +2799,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "options-for-rust-laravel"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "hex",
+ "icu_properties",
+ "laravel-rust",
+ "md-5",
+ "package-toolkit-for-rust-laravel",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "package-toolkit-for-rust-laravel"
 version = "0.1.0"
 dependencies = [
@@ -2814,6 +2870,22 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "permissions-for-rust-laravel"
+version = "0.1.0"
+dependencies = [
+ "enums-for-rust-laravel",
+ "hex",
+ "laravel-rust",
+ "package-toolkit-for-rust-laravel",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "translatable-for-rust-laravel",
+]
 
 [[package]]
 name = "pin-project-lite"
@@ -3825,6 +3897,26 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "teams-for-rust-laravel"
+version = "0.1.0"
+dependencies = [
+ "addresses-for-rust-laravel",
+ "approvals-for-rust-laravel",
+ "connections-for-rust-laravel",
+ "contacts-for-rust-laravel",
+ "enums-for-rust-laravel",
+ "futures-util",
+ "laravel-rust",
+ "options-for-rust-laravel",
+ "package-toolkit-for-rust-laravel",
+ "permissions-for-rust-laravel",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -4867,10 +4959,6 @@ dependencies = [
 ]
 
 [[patch.unused]]
-name = "addresses-for-rust-laravel"
-version = "0.1.0"
-
-[[patch.unused]]
 name = "advertisements-for-rust-laravel"
 version = "0.1.0"
 
@@ -4892,14 +4980,6 @@ version = "0.1.0"
 
 [[patch.unused]]
 name = "certificates-for-rust-laravel"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "connections-for-rust-laravel"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "contacts-for-rust-laravel"
 version = "0.1.0"
 
 [[patch.unused]]
@@ -4971,15 +5051,7 @@ name = "opening-hours-for-rust-laravel"
 version = "0.1.0"
 
 [[patch.unused]]
-name = "options-for-rust-laravel"
-version = "0.1.0"
-
-[[patch.unused]]
 name = "passkeys-for-rust-laravel"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "permissions-for-rust-laravel"
 version = "0.1.0"
 
 [[patch.unused]]
@@ -5024,10 +5096,6 @@ version = "0.1.0"
 
 [[patch.unused]]
 name = "tags-for-rust-laravel"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "teams-for-rust-laravel"
 version = "0.1.0"
 
 [[patch.unused]]

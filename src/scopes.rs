@@ -34,7 +34,7 @@ fn morph_in(kind_column: &'static str, id_column: &'static str, models: &[ModelR
 /// Tickets the viewer may see: as an agent (within the agent scope), its requester, or — with
 /// `TICKETS_WATCHERS_CAN_VIEW` — a watcher.
 pub async fn visible_to(user: &ModelRef) -> Condition {
-    crate::support::visibility::constrain(user).await
+    Box::pin(crate::support::visibility::constrain(user)).await
 }
 
 /// Tickets assigned to any of `assignees` (none: no ticket).
@@ -319,7 +319,7 @@ fn php_bool(value: &str) -> Option<bool> {
 /// [`TicketsError::FieldUnknown`] or [`TicketsError::FieldNotFilterable`], or a database error.
 pub async fn where_field(key: &str, value: &str) -> Result<Condition, TicketsError> {
     let mut any = Vec::new();
-    for kind in field_types(key).await? {
+    for kind in Box::pin(field_types(key)).await? {
         if let Some(cast) = cast(kind, value) {
             any.push(Box::pin(Ticket::where_attribute(key, cast)).await?);
         }
@@ -335,7 +335,7 @@ pub async fn where_field(key: &str, value: &str) -> Result<Condition, TicketsErr
 /// [`TicketsError::FieldUnknown`] or [`TicketsError::FieldNotFilterable`] (also for a field that
 /// isn't a number, decimal, date or date-time), or a database error.
 pub async fn where_field_between(key: &str, from: Option<&str>, to: Option<&str>) -> Result<Condition, TicketsError> {
-    let types = field_types(key).await?;
+    let types = Box::pin(field_types(key)).await?;
     if types.iter().any(|kind| !RANGED.contains(kind)) {
         return Err(not_filterable(key));
     }
@@ -382,7 +382,7 @@ fn bounds(kind: FieldType, from: Option<&str>, to: Option<&str>) -> Option<(Attr
 
 /// The configured priority weight of each ticket (an unknown priority weighs 0), to order by.
 pub async fn priority_weight() -> Raw {
-    let priorities = Priorities::current().await;
+    let priorities = Box::pin(Priorities::current()).await;
     // A CASE over bound values: the builder has no CASE expression, so the raw expression is
     // assembled part by part. The column is fixed and every value is bound.
     let mut sql = Raw::__template();
@@ -399,7 +399,7 @@ pub async fn priority_weight() -> Raw {
 
 /// `query` ordered by priority weight, `asc` or else `desc`.
 pub async fn by_priority(query: Builder<Ticket>, direction: &str) -> Builder<Ticket> {
-    let weight = priority_weight().await;
+    let weight = Box::pin(priority_weight()).await;
     query.order_by(if direction.eq_ignore_ascii_case("asc") {
         weight.asc()
     } else {

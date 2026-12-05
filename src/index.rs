@@ -52,7 +52,7 @@ const FILTERS: [&str; 17] = [
 pub async fn tickets(raw_query: &str, viewer: &Viewer, manage: bool) -> Result<Builder<Ticket>, TicketsError> {
     let request = QueryBuilderRequest::parse(raw_query);
     let agent = viewer.is_agent();
-    let fields = field_filters(agent).await?;
+    let fields = Box::pin(field_filters(agent)).await?;
     let mut names: Vec<String> = FILTERS.iter().map(|name| (*name).to_owned()).collect();
     if agent {
         names.push("tag".to_owned());
@@ -85,7 +85,7 @@ pub async fn tickets(raw_query: &str, viewer: &Viewer, manage: bool) -> Result<B
             continue;
         }
         let condition = match request.filter(name) {
-            Some(value) => condition(name, &value, &request, viewer, &fields).await?,
+            Some(value) => Box::pin(condition(name, &value, &request, viewer, &fields)).await?,
             None => None,
         };
         filters.push(AllowedFilter::callback(
@@ -102,12 +102,12 @@ pub async fn tickets(raw_query: &str, viewer: &Viewer, manage: bool) -> Result<B
         .collect();
     sorts.push(AllowedSort::custom(
         "priority",
-        RawSort(scopes::priority_weight().await),
+        RawSort(Box::pin(scopes::priority_weight()).await),
     ));
     if agent {
         sorts.push(AllowedSort::custom(
             "last_activity_at",
-            RawSort(last_activity(viewer).await?),
+            RawSort(Box::pin(last_activity(viewer)).await?),
         ));
     }
     let query = QueryBuilder::from_query_string(Ticket::query(), raw_query)
@@ -116,7 +116,7 @@ pub async fn tickets(raw_query: &str, viewer: &Viewer, manage: bool) -> Result<B
         .default_sort(if agent { "-last_activity_at" } else { "-created_at" })
         .build()
         .map_err(TicketsError::Query)?
-        .filter(scopes::visible_to(&viewer.model).await);
+        .filter(Box::pin(scopes::visible_to(&viewer.model)).await);
     Ok(if manage { query } else { query.filter(Ticket::kept()) })
 }
 
@@ -135,7 +135,7 @@ impl Sort<Ticket> for RawSort {
 /// The last activity of the tickets the viewer works on as an agent; for the rest (a ticket the
 /// viewer only requested or watches), the last update.
 async fn last_activity(viewer: &Viewer) -> Result<Raw, TicketsError> {
-    let Some(scope) = visibility::agent_tickets(&viewer.model).await else {
+    let Some(scope) = Box::pin(visibility::agent_tickets(&viewer.model)).await else {
         return Ok(db::raw!("last_activity_at"));
     };
     let ids: Vec<i64> = Ticket::query().filter(scope).pluck(Ticket::id).await?;
@@ -297,7 +297,7 @@ async fn condition(
                 .unwrap_or(false);
             let mut any = Vec::new();
             for id in items.iter().filter_map(|item| php_int(item)) {
-                any.push(scopes::in_category(id, descendants).await?);
+                any.push(Box::pin(scopes::in_category(id, descendants)).await?);
             }
             db::any(any)
         }
@@ -309,7 +309,7 @@ async fn condition(
                     "none" => any.push(scopes::unassigned()),
                     "me" => any.push(scopes::assigned_to(std::slice::from_ref(&viewer.model))),
                     _ => {
-                        if let Some(found) = morph(Kind::Assignables, item).await? {
+                        if let Some(found) = Box::pin(morph(Kind::Assignables, item)).await? {
                             any.push(scopes::assigned_to(&[found]));
                         }
                     }
@@ -323,7 +323,7 @@ async fn condition(
                 let (requester, own) = if item == "me" {
                     (viewer.model.clone(), true)
                 } else {
-                    let Some(found) = morph(Kind::Requesters, item).await? else {
+                    let Some(found) = Box::pin(morph(Kind::Requesters, item)).await? else {
                         continue;
                     };
                     let own = viewer.is(&found);
@@ -332,7 +332,7 @@ async fn condition(
                 // Who requested a ticket is an agent's to know; anyone may ask for themselves.
                 let mut one = scopes::requested_by(&requester);
                 if !own {
-                    one &= as_agent(viewer).await;
+                    one &= Box::pin(as_agent(viewer)).await;
                 }
                 any.push(one);
             }
@@ -343,7 +343,7 @@ async fn condition(
             for item in &items {
                 if item == "none" {
                     any.push(scopes::in_project(None));
-                } else if let Some(found) = morph(Kind::Projects, item).await? {
+                } else if let Some(found) = Box::pin(morph(Kind::Projects, item)).await? {
                     any.push(scopes::in_project(Some(&found)));
                 }
             }
@@ -369,8 +369,8 @@ async fn condition(
         },
         // A comma is part of the phrase, not a list separator.
         "search" => scopes::search(&items.join(",")),
-        "tag" => scopes::tagged_with(&items, &[]) & as_agent(viewer).await,
-        _ => return field(name, value, &items, viewer, fields).await,
+        "tag" => scopes::tagged_with(&items, &[]) & Box::pin(as_agent(viewer)).await,
+        _ => return Box::pin(field(name, value, &items, viewer, fields)).await,
     };
     Ok(Some(condition))
 }
@@ -416,16 +416,16 @@ async fn field(
         None => {
             let mut any = Vec::new();
             for item in items {
-                any.push(scopes::where_field(key, item).await?);
+                any.push(Box::pin(scopes::where_field(key, item)).await?);
             }
             db::any(any)
         }
-        Some("from") => scopes::where_field_between(key, Some(&single(value)), None).await?,
-        Some(_) => scopes::where_field_between(key, None, Some(&single(value))).await?,
+        Some("from") => Box::pin(scopes::where_field_between(key, Some(&single(value)), None)).await?,
+        Some(_) => Box::pin(scopes::where_field_between(key, None, Some(&single(value)))).await?,
     };
     // An agent-only field answers only where the viewer works on the ticket as an agent.
     if filter.agent_only {
-        condition &= as_agent(viewer).await;
+        condition &= Box::pin(as_agent(viewer)).await;
     }
     Ok(Some(condition))
 }
