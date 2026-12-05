@@ -296,8 +296,8 @@ fn cases() -> Vec<(TicketsError, &'static str, u16)> {
             "tag_not_found",
             404,
         ),
-        (TicketsError::from(CommentsError::Locked), "ticket_closed", 422),
-        (TicketsError::from(CommentsError::Unauthorized), "forbidden", 422),
+        (TicketsError::from(CommentsError::Locked), "ticket_closed", 409),
+        (TicketsError::from(CommentsError::Unauthorized), "forbidden", 403),
         (TicketsError::from(CommentsError::Rejected), "comment_rejected", 422),
         (
             TicketsError::from(CommentsError::EmptyBody),
@@ -309,18 +309,24 @@ fn cases() -> Vec<(TicketsError, &'static str, u16)> {
             "invalid_comment_body",
             422,
         ),
-        (TicketsError::from(CommentsError::ForeignParent), "server_error", 422),
+    ]
+}
+
+/// Errors PHP does not map (it rethrows them): no `code`, the dependency's own status, and a
+/// 5xx one is reported.
+fn unmapped() -> Vec<(TicketsError, u16)> {
+    vec![
+        (TicketsError::from(CommentsError::ForeignParent), 422),
+        (TicketsError::from(AttributesError::Unknown { name: text("x") }), 422),
+        (TicketsError::from(MediaError::DirectUploadExpired), 410),
         (
-            TicketsError::from(AttributesError::Unknown { name: text("x") }),
-            "server_error",
-            422,
+            TicketsError::from(MediaError::FileCannotBeWritten {
+                path: text("a/b.txt"),
+                disk: text("local"),
+            }),
+            500,
         ),
-        (TicketsError::from(MediaError::DirectUploadExpired), "server_error", 422),
-        (
-            TicketsError::from(LifecycleError::ScheduleChanged(1)),
-            "server_error",
-            422,
-        ),
+        (TicketsError::from(LifecycleError::ScheduleChanged(1)), 409),
     ]
 }
 
@@ -341,23 +347,22 @@ async fn every_error_has_its_code_status_and_message(app: Application) -> larave
     let errors = TicketsError::invalid("subject", "Bad.");
     assert_eq!(errors.errors().map(FieldErrors::len), Some(1));
     assert!(TicketsError::Forbidden.errors().is_none());
-    // Wrapped errors of the companions lift to their own variants.
-    assert!(matches!(
-        TicketsError::lift(laravel::Error::from(LifecycleError::ScheduleChanged(1))),
-        TicketsError::Lifecycle(_)
-    ));
+    // Mapped companion errors lift to their own variants; the rest stay the framework's.
     assert!(matches!(
         TicketsError::lift(laravel::Error::from(CommentsError::Rejected)),
         TicketsError::Comments(_)
     ));
-    assert!(matches!(
-        TicketsError::lift(laravel::Error::from(AttributesError::Unknown { name: text("x") })),
-        TicketsError::Attributes(_)
-    ));
-    assert!(matches!(
-        TicketsError::lift(laravel::Error::from(MediaError::DirectUploadExpired)),
-        TicketsError::Media(_)
-    ));
+    for (error, status) in unmapped() {
+        let TicketsError::Framework(inner) = &error else {
+            panic!("{error:?} is mapped");
+        };
+        assert_eq!(
+            (error.code(), inner.status().as_u16()),
+            ("server_error".to_owned(), status),
+            "{error:?}"
+        );
+        assert!(matches!(TicketsError::lift(inner.clone()), TicketsError::Framework(_)));
+    }
     assert!(matches!(
         TicketsError::lift(laravel::Error::msg("boom")),
         TicketsError::Framework(_)

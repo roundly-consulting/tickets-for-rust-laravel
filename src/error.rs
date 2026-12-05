@@ -303,25 +303,26 @@ pub enum TicketsError {
         reference: String,
     },
 
-    /// A lifecycle refusal (a denied transition, a concurrent change).
+    /// A denied lifecycle transition. Every other lifecycle error stays the framework's (its
+    /// own status), as PHP rethrows it.
     #[error("{0}")]
     #[status(422)]
     Lifecycle(LifecycleError),
 
-    /// A comments refusal.
+    /// A comment body the conversation refuses (empty, too long, rejected).
     #[error("{0}")]
     #[status(422)]
     Comments(CommentsError),
 
-    /// An attributes refusal.
+    /// The conversation is locked: the ticket is closed (`409 ticket_closed`, as in PHP).
     #[error("{0}")]
-    #[status(422)]
-    Attributes(AttributesError),
+    #[status(409)]
+    CommentsLocked(CommentsError),
 
-    /// A media-library refusal.
+    /// A comment action the user may not take (`403 forbidden`).
     #[error("{0}")]
-    #[status(422)]
-    Media(laravel::Error),
+    #[status(403)]
+    CommentsForbidden(CommentsError),
 
     /// A list request the query string allow-list refuses (`400`).
     #[error("{0}")]
@@ -386,18 +387,17 @@ impl TicketsError {
         if let Some(tickets) = error.downcast_ref::<Self>() {
             return tickets.clone();
         }
-        if let Some(lifecycle) = error.downcast_ref::<LifecycleError>() {
-            return Self::Lifecycle(lifecycle.clone());
+        if let Some(LifecycleError::TransitionDenied(decision)) = error.downcast_ref::<LifecycleError>() {
+            return Self::Lifecycle(LifecycleError::TransitionDenied(decision.clone()));
         }
-        if let Some(comments) = error.downcast_ref::<CommentsError>() {
-            return Self::from(comments.clone());
+        if let Some(comments) = error.downcast_ref::<CommentsError>()
+            && let Some(mapped) = Self::comments(comments)
+        {
+            return mapped;
         }
-        if let Some(attributes) = error.downcast_ref::<AttributesError>() {
-            return Self::Attributes(attributes.clone());
-        }
-        if error.downcast_ref::<MediaError>().is_some() {
-            return Self::Media(error);
-        }
+        // Attributes and media errors, and the rest of lifecycle's and comments', are not the
+        // API's to answer (PHP rethrows them): they keep their own status, and a 5xx one is
+        // reported.
         Self::Framework(error)
     }
 
@@ -417,7 +417,7 @@ impl TicketsError {
             Self::CommentNotFound { .. } => "comment_not_found".into(),
             Self::AttachmentNotFound { .. } => "attachment_not_found".into(),
             Self::RecordNotFound { record, .. } => format!("{record}_not_found"),
-            Self::Closed { .. } | Self::Comments(CommentsError::Locked) => "ticket_closed".into(),
+            Self::Closed { .. } | Self::CommentsLocked(_) => "ticket_closed".into(),
             Self::Trashed { .. } => "ticket_trashed".into(),
             Self::Blocked { .. } => "ticket_blocked".into(),
             Self::FieldLocked { .. } => "field_type_locked".into(),
@@ -443,7 +443,7 @@ impl TicketsError {
             Self::InvalidTag { .. } => "invalid_tag".into(),
             Self::WatcherNoActor => "invalid_watcher".into(),
             Self::InvalidProject { .. } => "invalid_project".into(),
-            Self::Forbidden | Self::Comments(CommentsError::Unauthorized) => "forbidden".into(),
+            Self::Forbidden | Self::CommentsForbidden(_) => "forbidden".into(),
             Self::Lifecycle(LifecycleError::TransitionDenied(_)) => "ticket_transition_denied".into(),
             Self::Comments(CommentsError::Rejected) => "comment_rejected".into(),
             Self::Comments(CommentsError::EmptyBody | CommentsError::BodyTooLong { .. }) => {
@@ -476,11 +476,26 @@ impl From<ConfigError> for TicketsError {
     }
 }
 
+impl TicketsError {
+    /// The comments errors the API maps (PHP `ErrorResponse`), with their own status.
+    fn comments(error: &CommentsError) -> Option<Self> {
+        match error {
+            CommentsError::Locked => Some(Self::CommentsLocked(error.clone())),
+            CommentsError::Unauthorized => Some(Self::CommentsForbidden(error.clone())),
+            CommentsError::Rejected | CommentsError::EmptyBody | CommentsError::BodyTooLong { .. } => {
+                Some(Self::Comments(error.clone()))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl From<LifecycleError> for TicketsError {
     fn from(error: LifecycleError) -> Self {
         match error {
             LifecycleError::Framework(inner) => Self::lift(inner),
-            other => Self::Lifecycle(other),
+            LifecycleError::TransitionDenied(decision) => Self::Lifecycle(LifecycleError::TransitionDenied(decision)),
+            other => Self::Framework(other.into()),
         }
     }
 }
@@ -489,7 +504,7 @@ impl From<CommentsError> for TicketsError {
     fn from(error: CommentsError) -> Self {
         match error {
             CommentsError::Framework(inner) => Self::lift(inner),
-            other => Self::Comments(other),
+            other => Self::comments(&other).unwrap_or_else(|| Self::Framework(other.into())),
         }
     }
 }
@@ -498,7 +513,7 @@ impl From<AttributesError> for TicketsError {
     fn from(error: AttributesError) -> Self {
         match error {
             AttributesError::Framework(inner) => Self::lift(inner),
-            other => Self::Attributes(other),
+            other => Self::Framework(other.into()),
         }
     }
 }
@@ -507,7 +522,7 @@ impl From<MediaError> for TicketsError {
     fn from(error: MediaError) -> Self {
         match error {
             MediaError::Framework(inner) => Self::lift(inner),
-            other => Self::Media(laravel::Error::from(other)),
+            other => Self::Framework(other.into()),
         }
     }
 }

@@ -47,3 +47,7 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   behind one IP shared it); the guest throttle counts per IP and ticket.
 - Guests can be added and removed as watchers through the API when no watchable list is set
   (the default list now holds `guest`, as in PHP).
+- Error statuses match PHP: a locked conversation answers `409 ticket_closed` and an
+  unauthorized comment action `403 forbidden`. Lifecycle, comments, attributes and media errors
+  PHP does not map keep their own status and message (a storage failure is a reported 500, no
+  longer a 422 with the disk's details); `TicketsError::Attributes` and `::Media` are gone.

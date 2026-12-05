@@ -51,8 +51,12 @@ impl ResolveGuest {
 
 fn is_duplicate(error: &TicketsError) -> bool {
     match error {
-        TicketsError::Attributes(AttributesError::Duplicate { .. }) => true,
-        TicketsError::Framework(error) => laravel::db::is_unique_violation(error),
+        TicketsError::Framework(error) => {
+            matches!(
+                error.downcast_ref::<AttributesError>(),
+                Some(AttributesError::Duplicate { .. })
+            ) || laravel::db::is_unique_violation(error)
+        }
         _ => false,
     }
 }
