@@ -11,7 +11,6 @@ use serde_json::Value;
 
 use crate::config::TicketsConfig;
 use crate::enums::{StatusCategory, TicketStatus};
-use crate::lifecycle::TicketLifecycle;
 
 /// A ticket. Its `status` belongs to the lifecycle package (the `status` lifecycle); its custom
 /// field values to the attributes package; its conversation to the comments package; its files
@@ -215,7 +214,7 @@ impl LifecycleSubject for Ticket {
     const DELETED_AT: Option<&'static str> = Some("deleted_at");
 
     fn lifecycles(lifecycles: &mut Lifecycles) {
-        lifecycles.attach("status", &TicketLifecycle);
+        lifecycles.attach("status", &crate::lifecycle::InUse);
     }
 }
 

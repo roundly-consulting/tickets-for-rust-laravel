@@ -37,7 +37,7 @@ pub use contract::TicketsApi;
 pub use contracts::{AssignmentStrategy, ConversationLock, DueDateResolver, GuestLinkGenerator};
 pub use error::TicketsError;
 pub use fake::{RecordedOperation, TicketsFake};
-pub use lifecycle::TicketLifecycle;
+pub use lifecycle::{TicketLifecycle, TicketLifecycleDefinition, validate_lifecycle};
 pub use manager::{
     Categories, CategoryBuilder, CategoryNode, FieldBuilder, Fields, Guests, ProjectTickets, Tags, TicketAttachments,
     TicketBuilder, TicketFields, TicketHandle, TicketLinks, TicketTags, TicketWatchers, TicketsManager, tickets,

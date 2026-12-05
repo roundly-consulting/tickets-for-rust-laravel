@@ -10,7 +10,6 @@ use crate::data::SweepResult;
 use crate::enums::{ActivityType, StatusCategory};
 use crate::error::TicketsError;
 use crate::events::{TicketDueSoon, TicketOverdue};
-use crate::lifecycle::TicketLifecycle;
 use crate::models::Ticket;
 use crate::support::{activity, dates, locks, outbox};
 
@@ -65,7 +64,7 @@ async fn sweep(flag: Flag, now: Timestamp, until: Option<Timestamp>) -> Result<u
     if categories.is_empty() {
         return Ok(0);
     }
-    let states = TicketLifecycle::states_in(&categories);
+    let states = crate::lifecycle::states_in(&categories);
     let mut flagged = 0;
     let mut after = 0_i64;
     loop {
@@ -129,7 +128,7 @@ async fn raise(ticket: Ticket, flag: Flag, now: Timestamp) -> Result<bool, Ticke
 /// Claims the flag (the PHP `DueFlags::claim`): only while unset, the due date unchanged, the
 /// ticket live and unresolved, so two sweeps never both raise it.
 async fn claim(ticket: &mut Ticket, flag: Flag, seen: Timestamp, now: Timestamp) -> Result<bool, TicketsError> {
-    let states = TicketLifecycle::states_in(&StatusCategory::unresolved());
+    let states = crate::lifecycle::states_in(&StatusCategory::unresolved());
     let claimed = db::table(<Ticket as Model>::META.table)
         .filter(db::col("id").eq(ticket.id))
         .filter(db::col(flag.column()).is_null())

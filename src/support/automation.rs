@@ -6,7 +6,6 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::enums::Automation;
 use crate::error::TicketsError;
-use crate::lifecycle::TicketLifecycle;
 use crate::models::Ticket;
 
 use super::context::{self, Transition};
@@ -18,9 +17,10 @@ pub(crate) async fn apply(
     trigger: Option<&ModelRef>,
     reason: Option<&str>,
 ) -> Result<Option<TransitionResult>, TicketsError> {
-    let Some(transition) = TicketLifecycle::automation(automation) else {
+    let Some(transition) = crate::lifecycle::automation(automation) else {
         return Ok(None);
     };
+    let transition = transition.as_str();
     let reason = reason.map_or_else(|| format!("automation:{}", automation.as_str()), str::to_owned);
     let handle = ticket.lifecycle(Some("status")).as_system().because(reason.clone());
     if !handle.can(transition).await?
@@ -47,9 +47,9 @@ async fn owes_fields(ticket: &Ticket, transition: &str) -> Result<bool, TicketsE
     if super::fields::defer_states().is_empty() {
         return Ok(false);
     }
-    let Some(target) = TicketLifecycle::target(transition) else {
+    let Some(target) = crate::lifecycle::target(transition) else {
         return Ok(false);
     };
-    Ok(super::fields::leaving(ticket.status.as_deref(), target)
+    Ok(super::fields::leaving(ticket.status.as_deref(), &target)
         && !super::fields::missing_required(ticket, None).await?.is_empty())
 }

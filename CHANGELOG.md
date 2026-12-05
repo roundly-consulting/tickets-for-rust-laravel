@@ -82,3 +82,7 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   another request after its read (insert or ignore, then the downgrade, as PHP).
 - Migration `0001_01_01_000011_store_ticket_instants_as_datetime` mirrors the PHP twin's `0011`
   (MySQL instants as `DATETIME`); this crate already creates `datetime` columns, so it is a no-op.
+- A host swaps the ticket lifecycle with `TicketsServiceProvider::lifecycle` and the
+  `TicketLifecycleDefinition` trait (the PHP `tickets.lifecycle`): automations, status
+  categories, scopes and the due-date sweep follow it, and the boot checks it
+  (`validate_lifecycle`).

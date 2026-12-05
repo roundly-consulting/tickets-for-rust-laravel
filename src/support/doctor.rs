@@ -61,12 +61,16 @@ pub(crate) async fn checks() -> Vec<DoctorCheck> {
 }
 
 fn lifecycle(config: &TicketsConfig) -> Vec<DoctorCheck> {
-    let mut checks = vec![check(
-        "lifecycle",
-        "contract",
-        message("lifecycle_ok", &[("class", "TicketLifecycle")]),
-        "ok",
-    )];
+    let definition = crate::lifecycle::definition();
+    let mut checks = vec![match crate::validate_lifecycle(&*definition) {
+        Ok(()) => check(
+            "lifecycle",
+            "contract",
+            message("lifecycle_ok", &[("class", &definition.name())]),
+            "ok",
+        ),
+        Err(error) => check("lifecycle", "contract", error.to_string(), "error"),
+    }];
     if let Err(error) = config.defer_required_in() {
         checks.push(check("lifecycle", "defer_required_in", error.to_string(), "error"));
     }

@@ -89,6 +89,19 @@ impl TicketsServiceProvider {
         self
     }
 
+    /// Uses `definition` as the ticket lifecycle (the PHP `tickets.lifecycle`) instead of the
+    /// shipped [`TicketLifecycle`](crate::TicketLifecycle). The boot checks it
+    /// ([`validate_lifecycle`](crate::validate_lifecycle)).
+    ///
+    /// The lifecycle is one per process, like the model registrations: it takes effect here,
+    /// before the application is built, because the lifecycle package reads the `status`
+    /// lifecycle when it registers [`Ticket`](crate::Ticket).
+    #[must_use]
+    pub fn lifecycle(self, definition: impl crate::TicketLifecycleDefinition) -> Self {
+        crate::lifecycle::install(Arc::new(definition));
+        self
+    }
+
     /// Serves the JSON API (with `TICKETS_ROUTES=on`) to users of type `U`, signed in through the
     /// session guard: the routes run in the `web` group under `TICKETS_ROUTES_PREFIX`.
     #[must_use]
@@ -149,6 +162,8 @@ impl ServiceProvider for TicketsServiceProvider {
     // Boot only validates.
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
         let settings = app.config().section::<TicketsConfig>().clone();
+        crate::validate_lifecycle(&*crate::lifecycle::definition())
+            .map_err(crate::TicketsError::InvalidConfiguration)?;
         settings.validate().map_err(crate::TicketsError::InvalidConfiguration)?;
         // Against the host's priorities when it binds its own, not the shipped ones.
         settings

@@ -12,7 +12,6 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::enums::{FieldType, StatusCategory};
 use crate::error::TicketsError;
-use crate::lifecycle::TicketLifecycle;
 use crate::models::{Ticket, TicketField, TicketTag, TicketWatcher};
 use crate::parties::int_key;
 use crate::priorities::Priorities;
@@ -86,7 +85,7 @@ pub fn with_status<S: AsRef<str>>(states: &[S]) -> Condition {
 /// Tickets whose state is in any of `categories`.
 #[must_use]
 pub fn with_status_category(categories: &[StatusCategory]) -> Condition {
-    col("tickets.status").is_in(TicketLifecycle::states_in(categories))
+    col("tickets.status").is_in(crate::lifecycle::states_in(categories))
 }
 
 /// Tickets not yet resolved.

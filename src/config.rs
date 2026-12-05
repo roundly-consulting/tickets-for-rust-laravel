@@ -13,7 +13,7 @@ use laravel::config::Section;
 use laravel::context::Context;
 use package_toolkit_for_rust_laravel::config::ConfigError;
 
-use crate::enums::{NotificationType, StatusCategory, TicketStatus};
+use crate::enums::{NotificationType, StatusCategory};
 use crate::support::durations::Duration;
 
 tokio::task_local! {
@@ -947,7 +947,7 @@ impl TicketsConfig {
     pub fn defer_required_in(&self) -> Result<Vec<String>, ConfigError> {
         let mut states: Vec<String> = Vec::new();
         for state in self.fields_defer_required_in.iter().map(|s| s.trim()) {
-            if TicketStatus::parse(state).is_some() && !states.iter().any(|s| s == state) {
+            if crate::lifecycle::has_state(state) && !states.iter().any(|s| s == state) {
                 states.push(state.to_owned());
             }
         }

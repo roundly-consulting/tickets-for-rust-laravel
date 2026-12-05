@@ -6,7 +6,7 @@ use laravel::model::Model;
 use crate::config::TicketsConfig;
 use crate::enums::{LinkType, StatusCategory};
 use crate::error::TicketsError;
-use crate::lifecycle::{TicketLifecycle, category};
+use crate::lifecycle::category;
 use crate::models::{Ticket, TicketLink};
 
 /// Whether a move from `from` to `to` starts the ticket (enters an active state from a
@@ -26,7 +26,7 @@ pub(crate) async fn of(ticket: &Ticket) -> Result<Vec<String>, TicketsError> {
     Ok(Ticket::query()
         .filter(Ticket::id.is_in(blockers))
         .filter(Ticket::kept())
-        .filter(Ticket::status.is_in(TicketLifecycle::states_in(&StatusCategory::unresolved())))
+        .filter(Ticket::status.is_in(crate::lifecycle::states_in(&StatusCategory::unresolved())))
         .order_by(Ticket::id.asc())
         .pluck(Ticket::reference)
         .await?)
@@ -37,10 +37,10 @@ pub(crate) async fn refuse(ticket: &Ticket, transition: &str) -> Result<bool, Ti
     if !TicketsConfig::current().links_blockers_prevent_start.0 {
         return Ok(false);
     }
-    let Some(target) = TicketLifecycle::target(transition) else {
+    let Some(target) = crate::lifecycle::target(transition) else {
         return Ok(false);
     };
-    Ok(guards(ticket.status.as_deref(), target) && !of(ticket).await?.is_empty())
+    Ok(guards(ticket.status.as_deref(), &target) && !of(ticket).await?.is_empty())
 }
 
 /// Refuses a start while blockers are unresolved.
