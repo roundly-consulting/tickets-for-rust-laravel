@@ -96,6 +96,11 @@ pub async fn person(reference: Option<&ModelRef>, viewer: &Viewer, agent: bool) 
     let Some(reference) = reference else {
         return Value::Null;
     };
+    // A row that is gone (a deleted host row, a trashed guest) renders as null, as PHP's
+    // `morphTo` does. A type the registry doesn't know can't be checked and renders as before.
+    if parties::is_known(reference) && Box::pin(parties::load(reference)).await.ok().flatten().is_none() {
+        return Value::Null;
+    }
     let alias = parties::person_alias(reference);
     let guest = reference.kind == guest_morph();
     if agent {
@@ -108,7 +113,7 @@ pub async fn person(reference: Option<&ModelRef>, viewer: &Viewer, agent: bool) 
         );
         if guest
             && let Some(id) = parties::int_key(&reference.id)
-            && let Ok(Some(row)) = TicketGuest::query().find(id).await
+            && let Ok(Some(row)) = TicketGuest::query().filter(TicketGuest::kept()).find(id).await
         {
             data.insert("guest".to_owned(), Box::pin(guest_fields(&row)).await);
         }
@@ -204,7 +209,7 @@ pub fn channel(value: Option<&str>) -> Value {
 pub async fn ticket(ticket: &Ticket, viewer: &Viewer, detailed: bool) -> Result<Value, TicketsError> {
     let agent = viewer.is_agent_on(ticket).await;
     let category = match ticket.category_id {
-        Some(id) => TicketCategory::query().find(id).await?,
+        Some(id) => TicketCategory::query().filter(TicketCategory::kept()).find(id).await?,
         None => None,
     };
     let merged_into = match ticket.merged_into_id {

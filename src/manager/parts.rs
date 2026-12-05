@@ -248,7 +248,7 @@ impl TicketLinks {
             } else {
                 link.ticket_id
             };
-            let Some(other) = Ticket::query().find(other).await? else {
+            let Some(other) = Ticket::query().filter(Ticket::kept()).find(other).await? else {
                 continue;
             };
             views.push(TicketLinkView {

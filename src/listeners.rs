@@ -51,7 +51,11 @@ async fn mentioned(event: &CommentMentioned) -> Result<(), TicketsError> {
     if comment.commentable_type != <Ticket as Model>::META.morph {
         return Ok(());
     }
-    let Some(ticket) = Ticket::query().find(comment.commentable_id).await? else {
+    let Some(ticket) = Ticket::query()
+        .filter(Ticket::kept())
+        .find(comment.commentable_id)
+        .await?
+    else {
         return Ok(());
     };
     let may_read = if comments::is_internal(&comment) {

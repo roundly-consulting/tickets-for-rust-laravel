@@ -13,7 +13,7 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 use query_builder_for_rust_laravel::{QueryBuilderConfig, UnknownParameterMode};
 use serde_json::{Value, json};
 use tickets_for_rust_laravel::data::{CategoryData, GuestData, TagData};
-use tickets_for_rust_laravel::events::{TicketAssigned, TicketCreated};
+use tickets_for_rust_laravel::events::{TicketAssigned, TicketCreated, TicketMentioned};
 use tickets_for_rust_laravel::index;
 use tickets_for_rust_laravel::resources::Viewer;
 use tickets_for_rust_laravel::{AgentScope, Ticket, TicketsConfig, TicketsError, tickets};
@@ -399,5 +399,134 @@ async fn events_of_a_chained_action_are_dispatched(app: Application) -> laravel:
     assert!(matches!(fresh, Some(Some(_))), "the listener did not assign");
     let seen = ASSIGNED.lock().map_or_else(|_| Vec::new(), |seen| seen.clone());
     assert!(seen.contains(&ticket.reference), "{seen:?}");
+    Ok(())
+}
+
+static MENTIONED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn mention_listening() -> Application {
+    common::configure_with(&[("TICKETS_ROUTES", "on")])
+        .with_services(|app| {
+            app.events()
+                .listen_at_dispatch(async |event: Event<TicketMentioned>| -> laravel::Result<()> {
+                    if let Ok(mut seen) = MENTIONED.lock() {
+                        seen.push(event.ticket.reference.clone());
+                    }
+                    Ok(())
+                });
+        })
+        .create()
+}
+
+// A23/B9/B10/B14: soft-deleted guests, categories and tickets, and deleted host rows, were read
+// as live.
+#[laravel::test(app = mention_listening)]
+async fn trashed_and_deleted_records_stay_hidden(app: Application) -> laravel::Result<()> {
+    let grace = common::user("Grace", true).await?;
+    let zoe = common::user("Zoe", true).await?;
+    let ada = common::user("Ada", false).await?;
+    let category = tickets().categories().create(CategoryData::new("Hardware")).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Printer")
+        .guest(GuestData::new([
+            ("name", json!("Gus")),
+            ("email", json!("gus@example.test")),
+        ]))
+        .category(Some(category.id))
+        .assignee(Some(r(&zoe)))
+        .as_system()
+        .create()
+        .await?;
+    let link = tickets().for_ticket(&ticket).guest_link(None).await?;
+    let path = link.split_once("://").map_or(link.as_str(), |(_, rest)| rest);
+    let path = path[path.find('/').unwrap_or_default()..].to_owned();
+    let other = tickets()
+        .make()
+        .subject("Other")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await?;
+    tickets()
+        .for_ticket(&ticket)
+        .as_system()
+        .links()
+        .add(&other, tickets_for_rust_laravel::enums::LinkType::RelatesTo)
+        .await?;
+
+    let now = laravel::time::Timestamp::now();
+    laravel::db::table("ticket_guests")
+        .filter(laravel::db::col("id").eq(ticket.requester_id))
+        .update(laravel::db::Values::new().set("deleted_at", now))
+        .await?;
+    laravel::db::table("ticket_categories")
+        .filter(laravel::db::col("id").eq(category.id))
+        .update(laravel::db::Values::new().set("deleted_at", now))
+        .await?;
+    laravel::db::table("users")
+        .filter(laravel::db::col("id").eq(zoe.id))
+        .delete()
+        .await?;
+    tickets().for_ticket(&other).as_system().delete().await?;
+
+    // B9: a trashed guest's link no longer opens the ticket.
+    let (status, _) = call(&app, None, "GET", &path, Value::Null).await;
+    assert_eq!(status, 403);
+    // A23: the trashed category and the deleted assignee render as null, the trashed guest too.
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "GET",
+        &format!("/api/tickets/{}", ticket.reference),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["category"], Value::Null, "{body}");
+    assert_eq!(body["data"]["assignee"], Value::Null, "{body}");
+    assert_eq!(body["data"]["requester"], Value::Null, "{body}");
+    // B10: a link to a trashed ticket is not listed.
+    let links = tickets().for_ticket(&ticket).links().all().await?;
+    assert!(links.is_empty(), "{links:?}");
+
+    // B14: a mention on a trashed ticket's message announces nothing (a live one's does).
+    mention(ticket.id, grace.id).await?;
+    mention(other.id, grace.id).await?;
+    let seen = MENTIONED.lock().map_or_else(|_| Vec::new(), |seen| seen.clone());
+    assert!(seen.contains(&ticket.reference), "{seen:?}");
+    assert!(!seen.contains(&other.reference), "{seen:?}");
+    Ok(())
+}
+
+/// Posts `@Grace` on the ticket straight through the comments tables, then announces it.
+async fn mention(ticket: i64, user: i64) -> laravel::Result<()> {
+    let now = laravel::time::Timestamp::now();
+    let comment = laravel::db::table("comments")
+        .insert_get_id(
+            laravel::db::Values::new()
+                .set("commentable_type", "ticket")
+                .set("commentable_id", ticket)
+                .set("comment", "Ping @Grace")
+                .set("created_at", now)
+                .set("updated_at", now),
+            "id",
+        )
+        .await?;
+    let id = laravel::db::table("comment_mentions")
+        .insert_get_id(
+            laravel::db::Values::new()
+                .set("comment_id", comment)
+                .set("handle", "Grace")
+                .set("mentionable_type", "User")
+                .set("mentionable_id", user)
+                .set("created_at", now)
+                .set("updated_at", now),
+            "id",
+        )
+        .await?;
+    if let Some(mention) = comments_for_rust_laravel::CommentMention::query().find(id).await? {
+        laravel::event::dispatch(comments_for_rust_laravel::events::CommentMentioned { mention }).await?;
+    }
     Ok(())
 }

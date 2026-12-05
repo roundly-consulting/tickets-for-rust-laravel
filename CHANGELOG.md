@@ -55,3 +55,6 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   filed a second ticket): the failure is reported and the result returned.
 - Events of a ticket action that an at-dispatch listener runs are dispatched too, and a nested
   level's events go with its parent, so a parent that fails drops them.
+- Soft-deleted guests, categories and tickets are no longer read as live: a trashed guest's
+  link stops working, a trashed category, guest or deleted host row renders as `null`, links
+  to a trashed ticket are not listed, and a mention on a trashed ticket announces nothing.

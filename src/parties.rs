@@ -333,7 +333,7 @@ impl PartyType for Guest {
         <TicketGuest as Model>::META.morph
     }
     async fn find(&self, id: i64) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
-        let Some(guest) = TicketGuest::query().find(id).await? else {
+        let Some(guest) = TicketGuest::query().filter(TicketGuest::kept()).find(id).await? else {
             return Ok(None);
         };
         let name = Box::pin(crate::support::guests::display_name(&guest)).await;
@@ -568,6 +568,13 @@ pub(crate) async fn load(reference: &ModelRef) -> laravel::Result<Option<Box<dyn
         }
     }
     Ok(None)
+}
+
+/// Whether the registry knows the type of `reference` (so a missing row means it is gone).
+pub(crate) fn is_known(reference: &ModelRef) -> bool {
+    [Kind::Assignables, Kind::Requesters, Kind::Watchables, Kind::Projects]
+        .into_iter()
+        .any(|kind| type_of(kind, &reference.kind).is_some())
 }
 
 /// Loads `reference` as an assignee.

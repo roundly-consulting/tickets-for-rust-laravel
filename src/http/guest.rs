@@ -115,7 +115,11 @@ async fn link(request: &Request, reference: &str) -> Result<Link, TicketsError> 
     if !crate::support::guests::is_recipient(&ticket, guest_id).await? {
         return Err(invalid());
     }
-    let guest = TicketGuest::query().find(guest_id).await?.ok_or_else(invalid)?;
+    let guest = TicketGuest::query()
+        .filter(TicketGuest::kept())
+        .find(guest_id)
+        .await?
+        .ok_or_else(invalid)?;
     let seconds: i64 = expires.parse().map_err(|_| invalid())?;
     let expires = Timestamp::from_second(seconds).map_err(|_| invalid())?;
     Ok(Link {

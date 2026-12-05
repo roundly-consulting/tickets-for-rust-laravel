@@ -300,7 +300,10 @@ pub(crate) async fn requester(ticket: &Ticket) -> Result<Option<TicketGuest>, Ti
     if ticket.requester_type != <TicketGuest as Model>::META.morph {
         return Ok(None);
     }
-    Ok(TicketGuest::query().find(ticket.requester_id).await?)
+    Ok(TicketGuest::query()
+        .filter(TicketGuest::kept())
+        .find(ticket.requester_id)
+        .await?)
 }
 
 /// Rekeys guest errors from `fields.<name>` to `<prefix>.<name>`.
