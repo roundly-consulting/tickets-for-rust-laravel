@@ -70,8 +70,9 @@ pub(crate) fn options(key: &str, kind: FieldType, options: &[(String, Text)]) ->
     )))
 }
 
-/// The allow-listed rules (no database rules; a regex must be a safe, delimited pattern).
-pub(crate) fn rules(key: &str, rules: &[String]) -> Result<Vec<String>, TicketsError> {
+/// The allow-listed rules (no database rules; a regex must be a safe, delimited pattern), each
+/// one the parser can enforce for a field of `kind`.
+pub(crate) fn rules(key: &str, kind: FieldType, rules: &[String]) -> Result<Vec<String>, TicketsError> {
     let allowed = TicketsConfig::current().allowed_rules()?;
     let mut checked = Vec::new();
     for rule in rules {
@@ -89,6 +90,14 @@ pub(crate) fn rules(key: &str, rules: &[String]) -> Result<Vec<String>, TicketsE
             }
         }
         checked.push(rule.clone());
+    }
+    let mut with_types: Vec<String> = super::fields::type_rule_names(kind)
+        .iter()
+        .map(|rule| (*rule).to_owned())
+        .collect();
+    with_types.extend(checked.iter().cloned());
+    if let Some(rule) = super::rules::unsupported(&with_types) {
+        return Err(invalid("field.rule_not_allowed", key, &rule));
     }
     Ok(checked)
 }

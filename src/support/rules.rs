@@ -94,6 +94,32 @@ fn measure(rules: &[String]) -> Measure {
     }
 }
 
+/// The rule names the parser reads.
+pub(crate) const KNOWN: [&str; 22] = [
+    "required",
+    "nullable",
+    "string",
+    "email",
+    "url",
+    "integer",
+    "numeric",
+    "boolean",
+    "array",
+    "date",
+    "min",
+    "max",
+    "between",
+    "digits",
+    "digits_between",
+    "alpha",
+    "alpha_num",
+    "alpha_dash",
+    "starts_with",
+    "ends_with",
+    "in",
+    "regex",
+];
+
 /// A rule's name, lower case (`max:255` → `max`).
 pub(crate) fn name_of(rule: &str) -> String {
     rule.split_once(':').map_or(rule, |(name, _)| name).to_lowercase()
@@ -133,17 +159,35 @@ fn sized(measure: Measure, bound: &str, min: bool) -> Option<Rule> {
     }
 }
 
-/// One parsed rule list: the rules, whether `required` was among them, and whether the value
-/// may be null.
+/// One parsed rule list: the rules, whether `required` was among them, whether the value may be
+/// null, and the rules that could not be read (an unknown name, a bad bound, a pattern Rust's
+/// regex can't compile).
 #[derive(Default)]
 pub(crate) struct Parsed {
     pub rules: Vec<Rule>,
     pub required: bool,
     pub nullable: bool,
+    pub unsupported: Vec<String>,
 }
 
-/// Parses Laravel rule strings for `value` (the submitted JSON, for the type rules). Unknown
-/// rules are skipped: the callers allow-list them first.
+/// The first rule of `rules` the parser can't enforce, if any (`rules` with the type rules
+/// beside them, which decide how `min`/`max` measure).
+pub(crate) fn unsupported(rules: &[String]) -> Option<String> {
+    parse(rules, &Value::Null).unsupported.into_iter().next()
+}
+
+/// A rule that can't be enforced refuses every value (fail closed, never skipped).
+struct Unenforceable;
+
+impl ValidationRule for Unenforceable {
+    #[allow(clippy::unused_async_trait_impl)]
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        Err(field.reject("The :attribute field is invalid."))
+    }
+}
+
+/// Parses Laravel rule strings for `value` (the submitted JSON, for the type rules). A rule it
+/// can't read is listed in [`Parsed::unsupported`] and refuses every value.
 pub(crate) fn parse(rules: &[String], value: &Value) -> Parsed {
     let measure = measure(rules);
     let mut parsed = Parsed::default();
@@ -198,8 +242,13 @@ pub(crate) fn parse(rules: &[String], value: &Value) -> Parsed {
                         if measure == Measure::Number {
                             number(low).zip(number(high)).map(|(l, h)| Rule::between(l, h))
                         } else {
-                            parsed.rules.extend(sized(measure, low, true));
-                            sized(measure, high, false)
+                            match (sized(measure, low, true), sized(measure, high, false)) {
+                                (Some(low), Some(high)) => {
+                                    parsed.rules.push(low);
+                                    Some(high)
+                                }
+                                _ => None,
+                            }
                         }
                     }
                     _ => None,
@@ -225,7 +274,14 @@ pub(crate) fn parse(rules: &[String], value: &Value) -> Parsed {
                 .and_then(|pattern| Rule::regex(pattern).ok()),
             _ => None,
         };
-        parsed.rules.extend(made);
+        match made {
+            Some(made) => parsed.rules.push(made),
+            None if name == "nullable" => {}
+            None => {
+                parsed.unsupported.push(rule.clone());
+                parsed.rules.push(Rule::custom(Unenforceable));
+            }
+        }
     }
     parsed
 }

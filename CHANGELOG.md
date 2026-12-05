@@ -63,3 +63,6 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   ticket before looking up the one named.
 - Concurrent first tickets in a new sequence scope no longer deadlock on MySQL: a missing
   sequence row is upserted instead of read with a gap lock, and the test suite gains a MySQL leg.
+- Rules the package can't enforce fail closed: a field definition with an unknown rule, a bad
+  bound or a pattern Rust's regex can't compile is refused, a stored one refuses every value,
+  and `TICKETS_FIELDS_ALLOWED_RULES` or guest field rules naming one fail at boot.

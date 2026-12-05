@@ -958,14 +958,21 @@ impl TicketsConfig {
     ///
     /// # Errors
     ///
-    /// A blank rule name.
+    /// A rule the package cannot enforce.
     pub fn allowed_rules(&self) -> Result<Vec<String>, ConfigError> {
-        Ok(self
+        let rules: Vec<String> = self
             .fields_allowed_rules
             .iter()
             .map(|r| r.trim().to_ascii_lowercase())
             .filter(|r| !r.is_empty())
-            .collect())
+            .collect();
+        if let Some(rule) = rules
+            .iter()
+            .find(|rule| !crate::support::rules::KNOWN.contains(&rule.as_str()))
+        {
+            return Err(invalid("fields.allowed_rules", rule, "rules the package can enforce"));
+        }
+        Ok(rules)
     }
 
     /// The guest fields, checked.
@@ -992,6 +999,13 @@ impl TicketsConfig {
                     &key,
                     "identifying+encrypted",
                     "not both identifying and encrypted",
+                ));
+            }
+            if let Some(rule) = crate::support::rules::unsupported(&field.rules) {
+                return Err(invalid(
+                    &format!("{key}.rules"),
+                    &rule,
+                    "a rule the package can enforce",
                 ));
             }
         }

@@ -52,8 +52,11 @@ impl UpdateField {
             let rules = data
                 .rules
                 .as_ref()
-                .map(|rules| field_input::rules(&key, rules))
+                .map(|rules| field_input::rules(&key, kind, rules))
                 .transpose()?;
+            if rules.is_none() && kind != field.kind {
+                field_input::rules(&key, kind, &field.rule_list())?;
+            }
             if let Some(label) = &data.label {
                 field_input::label(&key, label)?;
             }

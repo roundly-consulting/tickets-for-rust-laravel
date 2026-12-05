@@ -24,7 +24,7 @@ impl DefineField {
         let key = field_input::key(&data.key)?;
         field_input::label(&key, &data.label)?;
         let options = field_input::options(&key, data.kind, &data.options)?;
-        let rules = field_input::rules(&key, &data.rules)?;
+        let rules = field_input::rules(&key, data.kind, &data.rules)?;
         Box::pin(field_input::assert_default(
             &key,
             data.kind,

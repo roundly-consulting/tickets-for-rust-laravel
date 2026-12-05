@@ -611,3 +611,48 @@ async fn statuses_do_not_tell_which_tickets_exist(app: Application) -> laravel::
     }
     Ok(())
 }
+
+// B8: rules the parser can't enforce (an unknown rule, a PCRE-only regex, a bad bound) were
+// dropped silently, so a value they should refuse was stored.
+#[laravel::test(app = create)]
+async fn rules_that_cannot_be_enforced_are_refused(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    for rules in [&["regex:/^(?=.*\\d).+$/"][..], &["max:abc"], &["min"], &["between:1"]] {
+        let defined = tickets()
+            .fields()
+            .make("code", tickets_for_rust_laravel::enums::FieldType::Text)
+            .rules(rules.iter().copied())
+            .define()
+            .await;
+        assert!(defined.is_err(), "{rules:?}");
+    }
+    // A rule stored before (or written by hand) that can't be enforced refuses the value.
+    let field = tickets()
+        .fields()
+        .make("serial", tickets_for_rust_laravel::enums::FieldType::Text)
+        .define()
+        .await?;
+    laravel::db::table("ticket_fields")
+        .filter(laravel::db::col("id").eq(field.id))
+        .update(laravel::db::Values::new().set("rules", json!(["size:9"]).to_string()))
+        .await?;
+    let ada = common::user("Ada", false).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Serial")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await?;
+    let handle = tickets().for_ticket(&ticket).as_system();
+    let refused = handle.fields().set("serial", json!("abc")).await.is_err();
+    assert!(refused);
+    // Settings that name rules the parser lacks fail at boot.
+    let mut config = TicketsConfig::current();
+    config.fields_allowed_rules = vec!["uuid".to_owned()];
+    assert!(config.validate().is_err());
+    let mut config = TicketsConfig::current();
+    config.guest_fields[0] = config.guest_fields[0].clone().rules(["required", "size:9"]);
+    assert!(config.validate().is_err());
+    Ok(())
+}

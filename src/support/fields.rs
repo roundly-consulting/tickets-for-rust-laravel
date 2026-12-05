@@ -100,20 +100,11 @@ impl FieldDefinition {
 
     /// The type's rules for `value` (Laravel's `string|max:255`, `integer`, …).
     fn type_rules(&self, value: &Value) -> Vec<String> {
-        let base: &[&str] = match self.kind {
-            FieldType::Text => &["string", "max:255"],
-            FieldType::Textarea => &["string", "max:65535"],
-            FieldType::Email => &["string", "email"],
-            FieldType::Url => &["string", "url"],
-            FieldType::Number => &["integer"],
-            FieldType::Decimal => &["numeric"],
-            FieldType::Boolean => &["boolean"],
-            FieldType::Date | FieldType::DateTime => &["date"],
-            FieldType::Select => &["string"],
-            FieldType::Multiselect => &["array"],
-        };
         let _ = value;
-        base.iter().map(|rule| (*rule).to_owned()).collect()
+        type_rule_names(self.kind)
+            .iter()
+            .map(|rule| (*rule).to_owned())
+            .collect()
     }
 
     /// Adds this field's checks for `value` to `checks` under the flat input `name`.
@@ -402,4 +393,20 @@ pub(crate) async fn all(ticket: &Ticket) -> Result<IndexMap<String, Value>, Tick
         }
     }
     Ok(values)
+}
+
+/// The type rules a field of `kind` always carries.
+pub(crate) const fn type_rule_names(kind: FieldType) -> &'static [&'static str] {
+    match kind {
+        FieldType::Text => &["string", "max:255"],
+        FieldType::Textarea => &["string", "max:65535"],
+        FieldType::Email => &["string", "email"],
+        FieldType::Url => &["string", "url"],
+        FieldType::Number => &["integer"],
+        FieldType::Decimal => &["numeric"],
+        FieldType::Boolean => &["boolean"],
+        FieldType::Date | FieldType::DateTime => &["date"],
+        FieldType::Select => &["string"],
+        FieldType::Multiselect => &["array"],
+    }
 }
