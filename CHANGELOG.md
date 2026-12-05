@@ -66,3 +66,7 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - Rules the package can't enforce fail closed: a field definition with an unknown rule, a bad
   bound or a pattern Rust's regex can't compile is refused, a stored one refuses every value,
   and `TICKETS_FIELDS_ALLOWED_RULES` or guest field rules naming one fail at boot.
+- The plain-text mail no longer shows Markdown escapes ("Printer \(3rd floor\)"); the lines keep
+  them for a Markdown notifier, and `mail_text::unescape` is their inverse.
+- `Debug` for `TicketNotification` and `Outcome::Url` leaves out the mail address and the signed
+  guest link.

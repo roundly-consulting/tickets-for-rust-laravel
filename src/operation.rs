@@ -229,8 +229,9 @@ pub enum Operation {
     Sweep,
 }
 
-/// What an operation returned.
-#[derive(Debug, Clone)]
+/// What an operation returned. Its `Debug` output leaves out a [`Url`](Self::Url) (a signed
+/// guest link).
+#[derive(Clone)]
 #[allow(missing_docs)]
 pub enum Outcome {
     Ticket(Ticket),
@@ -246,6 +247,26 @@ pub enum Outcome {
     Count(u64),
     Url(String),
     Sweep(SweepResult),
+}
+
+impl std::fmt::Debug for Outcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ticket(value) => f.debug_tuple("Ticket").field(value).finish(),
+            Self::Transition(value) => f.debug_tuple("Transition").field(value).finish(),
+            Self::Comment(value) => f.debug_tuple("Comment").field(value).finish(),
+            Self::Link(value) => f.debug_tuple("Link").field(value).finish(),
+            Self::Merge(value) => f.debug_tuple("Merge").field(value).finish(),
+            Self::Media(value) => f.debug_tuple("Media").field(value).finish(),
+            Self::Category(value) => f.debug_tuple("Category").field(value).finish(),
+            Self::Field(value) => f.debug_tuple("Field").field(value).finish(),
+            Self::Tag(value) => f.debug_tuple("Tag").field(value).finish(),
+            Self::Guest(value) => f.debug_tuple("Guest").field(value).finish(),
+            Self::Count(value) => f.debug_tuple("Count").field(value).finish(),
+            Self::Url(_) => f.debug_tuple("Url").field(&"[redacted]").finish(),
+            Self::Sweep(value) => f.debug_tuple("Sweep").field(value).finish(),
+        }
+    }
 }
 
 impl Operation {

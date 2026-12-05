@@ -57,8 +57,9 @@ pub struct NotificationDetail {
     pub target: Option<i64>,
 }
 
-/// One notification, rendered for one recipient.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// One notification, rendered for one recipient. Its `Debug` output leaves out the mail address
+/// and the button's URL (a guest's is a signed link).
+#[derive(Clone, PartialEq, Serialize)]
 pub struct TicketNotification {
     /// The type.
     pub kind: NotificationType,
@@ -78,14 +79,29 @@ pub struct TicketNotification {
     pub payload: Map<String, Value>,
 }
 
+impl std::fmt::Debug for TicketNotification {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TicketNotification")
+            .field("kind", &self.kind)
+            .field("recipient", &self.recipient)
+            .field("email", &self.email.as_ref().map(|_| "[redacted]"))
+            .field("subject", &self.subject)
+            .field("greeting", &self.greeting)
+            .field("lines", &self.lines)
+            .field("action", &self.action.as_ref().map(|(text, _)| (text, "[redacted]")))
+            .field("payload", &self.payload)
+            .finish()
+    }
+}
+
 impl TicketNotification {
-    /// The text body.
+    /// The plain-text body: the lines without their Markdown escapes.
     #[must_use]
     pub fn text(&self) -> String {
-        let mut lines = vec![self.greeting.clone()];
-        lines.extend(self.lines.iter().cloned());
+        let mut lines = vec![mail_text::unescape(&self.greeting)];
+        lines.extend(self.lines.iter().map(|line| mail_text::unescape(line)));
         if let Some((text, url)) = &self.action {
-            lines.push(format!("{text}: {url}"));
+            lines.push(format!("{}: {url}", mail_text::unescape(text)));
         }
         lines.join("\n\n")
     }

@@ -656,3 +656,39 @@ async fn rules_that_cannot_be_enforced_are_refused(app: Application) -> laravel:
     assert!(config.validate().is_err());
     Ok(())
 }
+
+fn notification() -> tickets_for_rust_laravel::notifications::TicketNotification {
+    tickets_for_rust_laravel::notifications::TicketNotification {
+        kind: tickets_for_rust_laravel::enums::NotificationType::Created,
+        recipient: ModelRef::new("guest", 1),
+        email: Some("gus@example.test".to_owned()),
+        subject: "[TCK-1] Printer (3rd floor) down!".to_owned(),
+        greeting: "Hello Gus\\_Smith,".to_owned(),
+        lines: vec!["Printer \\(3rd floor\\) down\\! \\\\o/".to_owned()],
+        action: Some((
+            "View ticket".to_owned(),
+            "https://desk.example.test/tickets/guest/TCK-1?guest=1&signature=s3cr3t".to_owned(),
+        )),
+        payload: serde_json::Map::new(),
+    }
+}
+
+// B16: the mail is plain text, but its lines carried the Markdown escapes.
+#[test]
+fn the_plain_text_mail_has_no_markdown_escapes() {
+    let text = notification().text();
+    assert!(text.contains("Hello Gus_Smith,"), "{text}");
+    assert!(text.contains("Printer (3rd floor) down! \\o/"), "{text}");
+}
+
+// B20: Debug printed the signed guest link and the mail address.
+#[test]
+fn debug_output_hides_links_and_addresses() {
+    let printed = format!("{:?}", notification());
+    assert!(
+        !printed.contains("s3cr3t") && !printed.contains("gus@example.test"),
+        "{printed}"
+    );
+    let outcome = tickets_for_rust_laravel::Outcome::Url("https://x.test/?signature=s3cr3t".to_owned());
+    assert!(!format!("{outcome:?}").contains("s3cr3t"));
+}

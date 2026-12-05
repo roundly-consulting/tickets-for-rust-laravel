@@ -19,6 +19,29 @@ pub fn escape(text: &str) -> String {
     out
 }
 
+/// The plain text of [`escape`]d `text`: each backslash before a Markdown control character
+/// dropped (the exact inverse of [`escape`]).
+#[must_use]
+pub fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(&next) = chars.peek()
+            && matches!(
+                next,
+                '\\' | '`' | '*' | '_' | '[' | ']' | '(' | ')' | '#' | '!' | '~' | '|' | '{' | '}'
+            )
+        {
+            out.push(next);
+            chars.next();
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// `text` trimmed, cut to [`EXCERPT`] characters (`...` appended, as `Str::limit`), escaped.
 #[must_use]
 pub fn excerpt(text: &str) -> String {
@@ -46,6 +69,7 @@ mod tests {
             serde_json::from_str(include_str!("../../tests/goldens/contract/text.json")).unwrap_or_default();
         for (text, escaped) in golden["mail_escape"].as_object().into_iter().flatten() {
             assert_eq!(escape(text), escaped.as_str().unwrap_or_default(), "{text}");
+            assert_eq!(&unescape(&escape(text)), text);
         }
         let excerpts = &golden["mail_excerpt"];
         assert_eq!(excerpt("Short reply."), excerpts["short"].as_str().unwrap_or_default());
