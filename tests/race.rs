@@ -152,3 +152,60 @@ async fn a_tag_committed_meanwhile_is_found(app: Application) -> laravel::Result
     assert_eq!(tickets_for_rust_laravel::TicketTag::query().count().await?, 1);
     Ok(())
 }
+
+// B29: an explicit watch that met an automatic row its read did not see (here: MySQL's
+// REPEATABLE READ snapshot) kept the row automatic, so the next unwatch-on-unassign dropped it.
+#[laravel::test(app = create)]
+async fn an_explicit_watch_makes_a_racing_auto_row_explicit(app: Application) -> laravel::Result<()> {
+    let _serial = SERIAL.lock().await;
+    if std::env::var("DB_CONNECTION").map_or(true, |connection| connection == "sqlite") {
+        return Ok(());
+    }
+    app.command("migrate:fresh --force").await.assert_successful();
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Watched")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await?;
+    let (opened, wait_opened) = tokio::sync::oneshot::channel::<()>();
+    let (committed, wait_committed) = tokio::sync::oneshot::channel::<()>();
+    let explicit = {
+        let (ticket, grace) = (ticket.clone(), r(&grace));
+        laravel::task::spawn(async move {
+            laravel::db::transaction(async move |_tx| {
+                tickets_for_rust_laravel::TicketWatcher::query().count().await?;
+                let _ = opened.send(());
+                let _ = wait_committed.await;
+                let handle = tickets().for_ticket(&ticket).as_system();
+                Box::pin(handle.watchers().add(grace))
+                    .await
+                    .map_err(laravel::Error::from)?;
+                Ok(())
+            })
+            .await
+        })
+    };
+    let _ = wait_opened.await;
+    laravel::db::table("ticket_watchers")
+        .insert(
+            laravel::db::Values::new()
+                .set("ticket_id", ticket.id)
+                .set("watcher_type", "User")
+                .set("watcher_id", grace.id)
+                .set("auto", true)
+                .set("created_at", laravel::time::Timestamp::now()),
+        )
+        .await?;
+    let _ = committed.send(());
+    explicit.await??;
+    let row = tickets_for_rust_laravel::TicketWatcher::query()
+        .filter(tickets_for_rust_laravel::TicketWatcher::watcher_id.eq(grace.id))
+        .first()
+        .await?;
+    assert_eq!(row.map(|row| row.auto), Some(false));
+    Ok(())
+}

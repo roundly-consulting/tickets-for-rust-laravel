@@ -10,38 +10,32 @@ use crate::parties::int_key;
 
 /// Adds the watcher (`insert or ignore`); an explicit watch of an automatic watcher makes it
 /// explicit. Returns whether a row was added.
+///
+/// The downgrade runs after the insert whatever a read saw (the PHP `AutoWatchAction`): a row
+/// another request added meanwhile, which the insert ignored, is made explicit too.
 pub(crate) async fn watch(ticket: &Ticket, watcher: &ModelRef, auto: bool) -> Result<bool, TicketsError> {
     let Some(id) = int_key(&watcher.id) else {
         return Ok(false);
     };
-    let existing = TicketWatcher::query()
-        .filter(TicketWatcher::ticket_id.eq(ticket.id))
-        .filter(TicketWatcher::watcher_type.eq(watcher.kind.clone()))
-        .filter(TicketWatcher::watcher_id.eq(id))
-        .first()
+    let table = <TicketWatcher as Model>::META.table;
+    let inserted = db::table(table)
+        .insert_or_ignore(
+            Values::new()
+                .set("ticket_id", ticket.id)
+                .set("watcher_type", watcher.kind.clone())
+                .set("watcher_id", id)
+                .set("auto", auto)
+                .set("created_at", super::dates::now()),
+        )
         .await?;
-    if let Some(row) = existing {
-        if !auto && row.auto {
-            db::table(<TicketWatcher as Model>::META.table)
-                .filter(db::col("id").eq(row.id))
-                .update(Values::new().set("auto", false))
-                .await?;
-        }
-        return Ok(false);
+    if !auto {
+        db::table(table)
+            .filter(db::col("ticket_id").eq(ticket.id))
+            .filter(db::col("watcher_type").eq(watcher.kind.clone()))
+            .filter(db::col("watcher_id").eq(id))
+            .filter(db::col("auto").eq(true))
+            .update(Values::new().set("auto", false))
+            .await?;
     }
-    let values = Values::new()
-        .set("ticket_id", ticket.id)
-        .set("watcher_type", watcher.kind.clone())
-        .set("watcher_id", id)
-        .set("auto", auto)
-        .set("created_at", super::dates::now());
-    let inserted = Box::pin(db::transaction(async |_tx| {
-        db::table(<TicketWatcher as Model>::META.table).insert(values).await
-    }))
-    .await;
-    match inserted {
-        Ok(_) => Ok(true),
-        Err(error) if db::is_unique_violation(&error) => Ok(false),
-        Err(error) => Err(error.into()),
-    }
+    Ok(inserted > 0)
 }

@@ -78,3 +78,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   transliterated name finds its tag instead of making `-2`, `-3` copies.
 - The tag lookup under `lock:tags` is a locking read, so on MySQL a tag another request just
   committed is found instead of created twice.
+- An explicit watch always makes the watcher's row explicit, also when the row was added by
+  another request after its read (insert or ignore, then the downgrade, as PHP).
