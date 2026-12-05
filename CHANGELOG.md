@@ -58,3 +58,6 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - Soft-deleted guests, categories and tickets are no longer read as live: a trashed guest's
   link stops working, a trashed category, guest or deleted host row renders as `null`, links
   to a trashed ticket are not listed, and a mention on a trashed ticket announces nothing.
+- Statuses no longer tell a requester which tickets exist: endpoints that take a body check the
+  viewer may see the ticket before validating it, and link and merge authorize the caller's own
+  ticket before looking up the one named.

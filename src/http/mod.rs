@@ -319,6 +319,14 @@ impl Call {
         find_ticket(reference, with_trashed).await
     }
 
+    /// The ticket, once the viewer may see it. Handlers that validate a body call this first, so
+    /// a missing and an invisible ticket answer alike (404) whatever the body.
+    async fn visible(&self, reference: &str) -> Result<Ticket, TicketsError> {
+        let ticket = find_ticket(reference, false).await?;
+        policy::view(&self.viewer, &ticket).await?;
+        Ok(ticket)
+    }
+
     async fn detailed(&self, ticket: &Ticket) -> Outcome {
         let fresh = find_ticket(&ticket.reference, true).await?;
         Ok(data(
@@ -815,12 +823,11 @@ async fn transitions_store<U: ApiUser>(
                 return Err(not_found());
             }
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             input.rules("reason", &["nullable", "string", "max:5000"]);
             input.rules("payload", &["nullable", "array"]);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             policy::transition(&call.viewer, &ticket, Some(&name)).await?;
             Box::pin(call.handle(&ticket).transition(transition_data(name.clone(), &input))).await?;
             call.detailed(&ticket).await
@@ -835,7 +842,7 @@ async fn assignee_update<U: ApiUser>(Params(reference): Params<String>, request:
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             input.reference_rules("assignee", false);
             input.rules(
@@ -844,7 +851,6 @@ async fn assignee_update<U: ApiUser>(Params(reference): Params<String>, request:
             );
             input.rules("claim", &["sometimes", "accepted"]);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             let mut handle = call.handle(&ticket);
             if input.flag("claim") == Some(true) {
                 policy::assign(&call.viewer, &ticket, Some(&call.model())).await?;
@@ -883,14 +889,13 @@ async fn comments_index<U: ApiUser>(Params(reference): Params<String>, request: 
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let max = format!("max:{}", TicketsConfig::current().max_per_page()?);
             let mut input = Input::of(&request);
             input.rules("internal", &["nullable", "boolean"]);
             input.rules("per_page", &["nullable", "integer", "min:1", &max]);
             input.rules("page", &["nullable", "integer", "min:1"]);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             let internal = input.flag("internal") == Some(true);
             if internal {
                 policy::agent(&call.viewer, &ticket).await?;
@@ -922,7 +927,7 @@ async fn replies_store<U: ApiUser>(Params(reference): Params<String>, request: R
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             message_rules(&mut input);
             input.rules("transition", &["nullable", "string", "regex:/^[a-z][a-z0-9_]{0,63}$/"]);
@@ -955,11 +960,10 @@ async fn notes_store<U: ApiUser>(Params(reference): Params<String>, request: Req
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             message_rules(&mut input);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             policy::agent(&call.viewer, &ticket).await?;
             let note = message_data(&request, &input).await?;
             let comment = Box::pin(call.handle(&ticket).note(note)).await?;
@@ -998,11 +1002,10 @@ async fn comments_update<U: ApiUser>(
                 return Err(not_found());
             }
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             input.rules("body", &["required", "string", "max:65535"]);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             let comment = message_of(&ticket, &id, &call.viewer).await?;
             policy::comment(&call.viewer, &ticket, &comment).await?;
             let updated = Box::pin(
@@ -1065,11 +1068,10 @@ async fn fields_update<U: ApiUser>(Params(reference): Params<String>, request: R
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             input.rules("fields", &["present", "array"]);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             policy::update(&call.viewer, &ticket, &["fields"]).await?;
             Box::pin(call.handle(&ticket).fields().set_many(input.map("fields"))).await?;
             field_values(&ticket, &call.viewer).await
@@ -1109,11 +1111,10 @@ async fn watchers_store<U: ApiUser>(Params(reference): Params<String>, request: 
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             input.reference_rules("watcher", true);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             let watcher = resolve(Kind::Watchables, input.reference("watcher"))
                 .await?
                 .ok_or(TicketsError::WatcherNoActor)?;
@@ -1183,12 +1184,11 @@ async fn tags_sync<U: ApiUser>(Params(reference): Params<String>, request: Reque
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             input.rules("tags", &["present", "array", "max:50"]);
             input.rules("tags.*", &["string", "max:64"]);
             let input = input.finish()?;
-            policy::view(&call.viewer, &ticket).await?;
             policy::agent(&call.viewer, &ticket).await?;
             let mut tags = call.handle(&ticket).tags();
             Box::pin(tags.sync(input.strings("tags"))).await?;
@@ -1226,7 +1226,7 @@ async fn links_store<U: ApiUser>(Params(reference): Params<String>, request: Req
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let ticket = call.ticket(&reference, false).await?;
+            let ticket = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             let max = format!("max:{REFERENCE_MAX}");
             input.rules("ticket", &["required", "string", &max]);
@@ -1240,9 +1240,8 @@ async fn links_store<U: ApiUser>(Params(reference): Params<String>, request: Req
             );
             input.rules("type", &["required", "string", &kinds]);
             let input = input.finish()?;
-            let other = call.ticket(&input.string("ticket").unwrap_or_default(), false).await?;
-            policy::view(&call.viewer, &ticket).await?;
             policy::agent(&call.viewer, &ticket).await?;
+            let other = call.ticket(&input.string("ticket").unwrap_or_default(), false).await?;
             policy::view(&call.viewer, &other).await?;
             policy::agent(&call.viewer, &other).await?;
             let kind = input
@@ -1304,15 +1303,14 @@ async fn merge<U: ApiUser>(Params(reference): Params<String>, request: Request) 
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            let source = call.ticket(&reference, false).await?;
+            let source = call.visible(&reference).await?;
             let mut input = Input::of(&request);
             let max = format!("max:{REFERENCE_MAX}");
             input.rules("target", &["required", "string", &max]);
             input.rules("reason", &["nullable", "string", "max:5000"]);
             let input = input.finish()?;
-            let target = call.ticket(&input.string("target").unwrap_or_default(), false).await?;
-            policy::view(&call.viewer, &source).await?;
             policy::merge(&call.viewer, &source).await?;
+            let target = call.ticket(&input.string("target").unwrap_or_default(), false).await?;
             policy::view(&call.viewer, &target).await?;
             policy::merge(&call.viewer, &target).await?;
             let result = Box::pin(call.handle(&source).merge_into(&target, input.string("reason"))).await?;

@@ -36,6 +36,8 @@ async fn call(app: &Application, user: Option<&User>, method: &str, uri: &str, b
     let request = match method {
         "GET" => app.get(uri),
         "DELETE" => app.delete(uri),
+        "PATCH" => app.patch(uri),
+        "PUT" => app.put(uri),
         _ => app.post(uri),
     }
     .header("accept", "application/json");
@@ -527,6 +529,85 @@ async fn mention(ticket: i64, user: i64) -> laravel::Result<()> {
         .await?;
     if let Some(mention) = comments_for_rust_laravel::CommentMention::query().find(id).await? {
         laravel::event::dispatch(comments_for_rust_laravel::events::CommentMentioned { mention }).await?;
+    }
+    Ok(())
+}
+
+// B12/A26: validation or the other ticket's lookup ran before the caller's own access check, so
+// a bad body or a named reference told a requester which tickets exist.
+#[laravel::test(app = create)]
+async fn statuses_do_not_tell_which_tickets_exist(app: Application) -> laravel::Result<()> {
+    let ada = common::user("Ada", false).await?;
+    let bob = common::user("Bob", false).await?;
+    let hidden = tickets()
+        .make()
+        .subject("Bob's")
+        .requester(r(&bob))
+        .as_system()
+        .create()
+        .await?;
+    let own = tickets()
+        .make()
+        .subject("Ada's")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await?;
+    let bad = json!({"reason": [1], "payload": "x", "assignee": 5, "body": "", "per_page": 0,
+        "fields": "x", "watcher": 5, "tags": "x", "ticket": "", "type": "nope", "target": ""});
+    let cases = [
+        ("POST", "transitions/close"),
+        ("PUT", "assignee"),
+        ("GET", "comments?per_page=0"),
+        ("POST", "replies"),
+        ("POST", "notes"),
+        ("PATCH", "comments/1"),
+        ("PUT", "fields"),
+        ("POST", "watchers"),
+        ("PUT", "tags"),
+        ("POST", "links"),
+        ("POST", "merge"),
+    ];
+    let mut wrong = Vec::new();
+    for (method, path) in cases {
+        let body = if method == "GET" { Value::Null } else { bad.clone() };
+        let (missing, _) = call(
+            &app,
+            Some(&ada),
+            method,
+            &format!("/api/tickets/TCK-999/{path}"),
+            body.clone(),
+        )
+        .await;
+        let (invisible, _) = call(
+            &app,
+            Some(&ada),
+            method,
+            &format!("/api/tickets/{}/{path}", hidden.reference),
+            body,
+        )
+        .await;
+        if missing != invisible {
+            wrong.push(format!("{method} {path}: missing {missing}, invisible {invisible}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // A26: on her own ticket, a requester may not link or merge, whichever reference she names.
+    for (path, key) in [("links", "ticket"), ("merge", "target")] {
+        let uri = format!("/api/tickets/{}/{path}", own.reference);
+        let mut answers = Vec::new();
+        for named in ["TCK-999", hidden.reference.as_str()] {
+            let (status, _) = call(
+                &app,
+                Some(&ada),
+                "POST",
+                &uri,
+                json!({key: named, "type": "relates_to"}),
+            )
+            .await;
+            answers.push(status);
+        }
+        assert_eq!(answers, [403, 403], "{path}");
     }
     Ok(())
 }
