@@ -72,3 +72,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   guest link.
 - Field errors keep the rule order, as Laravel's, so `message` names the first failing field.
 - A map key holding a dot (`options: {"1.5": …}`) is checked as one key, not a path.
+- `messages_count` is counted in the database (as PHP's `withCount`); listing tickets no longer
+  loads every comment body.

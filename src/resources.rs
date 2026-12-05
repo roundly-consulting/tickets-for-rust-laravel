@@ -216,15 +216,12 @@ pub async fn ticket(ticket: &Ticket, viewer: &Viewer, detailed: bool) -> Result<
         Some(id) => Ticket::query().find(id).await?.map(|target| target.reference),
         None => None,
     };
-    let thread: Vec<Comment> = comments_for_rust_laravel::for_subject(&ticket.reference_ref())
-        .builder()?
-        .get()
-        .await?;
-    let count = if agent {
-        thread.len()
-    } else {
-        thread.iter().filter(|comment| comments::is_published(comment)).count()
-    };
+    // Counted in the database (the PHP `withCount`), never loaded.
+    let mut thread = comments_for_rust_laravel::for_subject(&ticket.reference_ref()).builder()?;
+    if !agent {
+        thread = comments::published(thread);
+    }
+    let count = thread.count().await?;
     let mut data = Map::new();
     data.insert("reference".to_owned(), json!(ticket.reference));
     data.insert("number".to_owned(), json!(ticket.number));

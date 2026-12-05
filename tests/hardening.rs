@@ -743,3 +743,51 @@ async fn map_keys_may_hold_dots(app: Application) -> laravel::Result<()> {
     assert!(!body.to_string().contains("\\u0000"), "{body}");
     Ok(())
 }
+
+static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static QUERIES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+// B13: listing tickets loaded every comment row, bodies included, only to count them.
+#[laravel::test(app = create)]
+async fn the_list_counts_messages_without_loading_them(app: Application) -> laravel::Result<()> {
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Counted")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await?;
+    let mut handle = tickets().for_ticket(&ticket).by(Some(r(&grace)));
+    handle
+        .reply(tickets_for_rust_laravel::data::ReplyData::new("Public."), None)
+        .await?;
+    handle
+        .note(tickets_for_rust_laravel::data::ReplyData::new("Internal."))
+        .await?;
+    laravel::db::listen(|query| {
+        if RECORDING.load(std::sync::atomic::Ordering::SeqCst)
+            && let Ok(mut queries) = QUERIES.lock()
+        {
+            queries.push(query.sql.clone());
+        }
+    });
+    RECORDING.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (status, agent) = call(&app, Some(&grace), "GET", "/api/tickets", Value::Null).await;
+    let (_, requester) = call(&app, Some(&ada), "GET", "/api/tickets", Value::Null).await;
+    RECORDING.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(status, 200, "{agent}");
+    assert_eq!(agent["data"][0]["messages_count"], json!(2), "{agent}");
+    assert_eq!(requester["data"][0]["messages_count"], json!(1), "{requester}");
+    let queries = QUERIES.lock().map_or_else(|_| Vec::new(), |queries| queries.clone());
+    let loads: Vec<&String> = queries
+        .iter()
+        .filter(|sql| {
+            let sql = sql.to_lowercase();
+            (sql.contains("from \"comments\"") || sql.contains("from `comments`")) && !sql.contains("count(")
+        })
+        .collect();
+    assert!(loads.is_empty(), "{loads:#?}");
+    Ok(())
+}

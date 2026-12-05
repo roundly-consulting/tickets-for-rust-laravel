@@ -2,6 +2,7 @@
 //! note, internal notes, author roles and the published-message filter.
 
 use comments_for_rust_laravel::{Comment, CommentStatus, Meta};
+use laravel::db::{self, Builder};
 use laravel::model::Model;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::{Map, Value, json};
@@ -48,6 +49,15 @@ pub(crate) fn visibility(comment: &Comment) -> ActivityVisibility {
 /// Whether the message is public: visible, approved, not internal.
 pub(crate) fn is_published(comment: &Comment) -> bool {
     comment.visible && comment.status == CommentStatus::Approved && !is_internal(comment)
+}
+
+/// `comments` narrowed to the published ones, as [`is_published`] reads a row (the PHP
+/// `TicketComments::wherePublished`).
+pub(crate) fn published(comments: Builder<Comment>) -> Builder<Comment> {
+    comments
+        .filter(Comment::visible.eq(true))
+        .filter(Comment::status.eq(CommentStatus::Approved))
+        .filter(!db::col("comments.meta->tickets->internal").json_contains(true))
 }
 
 /// The activity trail of a message: `{comment, role}`.
