@@ -88,3 +88,6 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   (`validate_lifecycle`).
 - `TicketFactory` gains the PHP factory's states: `requested_by`, `assigned_to`, `in_project`
   and `in_status`.
+- `tickets:doctor` checks for real: `api/policy` errors when the API is served without a
+  `TicketsGate`, `attachments/disk` warns about the web-served `public` disk, and
+  `attachments/temporary_urls` probes the disks when media-library's stream route is off.

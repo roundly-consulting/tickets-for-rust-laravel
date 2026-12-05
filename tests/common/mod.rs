@@ -199,6 +199,11 @@ pub fn bare(envs: Vec<(String, String)>) -> ApplicationBuilder {
 
 /// [`bare`] around another tickets provider.
 pub fn bare_with(envs: Vec<(String, String)>, tickets: TicketsServiceProvider) -> ApplicationBuilder {
+    bare_parts(envs, tickets, true)
+}
+
+/// [`bare_with`], with or without the fixture's [`TicketsGate`].
+pub fn bare_parts(envs: Vec<(String, String)>, tickets: TicketsServiceProvider, gate: bool) -> ApplicationBuilder {
     testing_for_rust_laravel::app::configure(
         DIR,
         MediaLibraryServiceProvider::default()
@@ -220,8 +225,10 @@ pub fn bare_with(envs: Vec<(String, String)>, tickets: TicketsServiceProvider) -
     })
     .with_envs(envs)
     .with_migrations(fixture_migrations())
-    .with_services(|app| {
-        app.instance_as(Arc::new(Gate) as Arc<dyn TicketsGate>);
+    .with_services(move |app| {
+        if gate {
+            app.instance_as(Arc::new(Gate) as Arc<dyn TicketsGate>);
+        }
         app.instance_as(Arc::new(Recorder) as Arc<dyn TicketNotifier>);
     })
 }

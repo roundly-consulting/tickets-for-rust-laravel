@@ -53,8 +53,8 @@ pub(crate) async fn checks() -> Vec<DoctorCheck> {
         Err(error) => check("guests", "fields", error.to_string(), "error"),
     });
     checks.push(check("conversation", "meta", message("meta_ok", &[]), "ok"));
-    checks.extend(attachments(&config));
-    checks.extend(api(&config));
+    checks.extend(Box::pin(attachments(&config)).await);
+    checks.extend(Box::pin(api(&config)).await);
     checks.extend(notifications(&config));
     checks.extend(due(&config));
     checks
@@ -142,27 +142,87 @@ async fn authorization(config: &TicketsConfig) -> Vec<DoctorCheck> {
     }]
 }
 
-fn attachments(config: &TicketsConfig) -> Vec<DoctorCheck> {
+/// Ticket attachments are private: on the web-served `public` disk a private file is still
+/// reachable under /storage. Their download URLs are the disk's own temporary URLs, or
+/// media-library's signed stream route: with that route off and a disk that mints none, every
+/// attachment URL the API renders fails.
+async fn attachments(config: &TicketsConfig) -> Vec<DoctorCheck> {
     let disk = config.attachments_disk.trim().to_owned();
     let disk = if disk.is_empty() {
         config.bucket().unwrap_or_default()
     } else {
         disk
     };
-    vec![
+    let mut checks = vec![if disk == "public" {
+        check(
+            "attachments",
+            "disk",
+            message("attachments_public", &[("disk", &disk)]),
+            "warning",
+        )
+    } else {
         check(
             "attachments",
             "disk",
             message("attachments_ok", &[("disk", &disk)]),
             "ok",
-        ),
-        check(
+        )
+    }];
+    let streams = laravel::config()
+        .get::<media_library_for_rust_laravel::MediaConfig>()
+        .is_none_or(|media| media.stream_enabled);
+    if streams {
+        checks.push(check(
             "attachments",
             "temporary_urls",
             message("temporary_urls_stream", &[]),
             "ok",
-        ),
-    ]
+        ));
+        return checks;
+    }
+    // Ticket attachments, and the reply and note attachments comments keeps privately.
+    let private = laravel::config()
+        .get::<comments_for_rust_laravel::CommentsConfig>()
+        .map_or_else(
+            || "local".to_owned(),
+            comments_for_rust_laravel::CommentsConfig::private_disk,
+        );
+    let mut disks = vec![disk];
+    if !disks.contains(&private) {
+        disks.push(private);
+    }
+    let mut failing = Vec::new();
+    for name in &disks {
+        if !Box::pin(presigns(name)).await {
+            failing.push(name.clone());
+        }
+    }
+    checks.push(if failing.is_empty() {
+        check(
+            "attachments",
+            "temporary_urls",
+            message("temporary_urls_native", &[("list", &disks.join(", "))]),
+            "ok",
+        )
+    } else {
+        check(
+            "attachments",
+            "temporary_urls",
+            message("temporary_urls_missing", &[("list", &failing.join(", "))]),
+            if config.routes.0 { "error" } else { "warning" },
+        )
+    });
+    checks
+}
+
+/// Whether the disk mints temporary URLs of its own (S3 and friends, or a local disk with a
+/// mount that serves signed URLs): signing one for a probe path tells.
+async fn presigns(disk: &str) -> bool {
+    let Ok(disk) = laravel::storage::disk(disk) else {
+        return false;
+    };
+    let until = crate::support::dates::now() + laravel::time::SignedDuration::from_mins(1);
+    disk.temporary_url("tickets-doctor-probe", until).await.is_ok()
 }
 
 /// Whether guests would be mailed without a link (no guest routes, the default generator).
@@ -174,14 +234,30 @@ fn guest_links_unavailable(config: &TicketsConfig) -> bool {
     !(config.routes.0 && config.guests.0)
 }
 
-fn api(config: &TicketsConfig) -> Vec<DoctorCheck> {
+/// The API: its policy (the packaged rules, which read the agent abilities from the bound
+/// [`TicketsGate`](crate::TicketsGate): without one, the served API refuses every agent), whether
+/// it is served, and whether the default guest-link generator can mint a link at all.
+async fn api(config: &TicketsConfig) -> Vec<DoctorCheck> {
+    let gate = laravel::resolve::<dyn crate::authorization::TicketsGate>()
+        .await
+        .is_ok();
     let mut checks = vec![
-        check(
-            "api",
-            "policy",
-            message("policy_ok", &[("class", "TicketPolicy")]),
-            "ok",
-        ),
+        if config.routes.0 && !gate {
+            let abilities = [config.ability_agent.as_str(), config.ability_manage.as_str()].join(", ");
+            check(
+                "api",
+                "policy",
+                message("abilities_undefined", &[("list", &abilities)]),
+                "error",
+            )
+        } else {
+            check(
+                "api",
+                "policy",
+                message("policy_ok", &[("class", "TicketPolicy")]),
+                "ok",
+            )
+        },
         if config.routes.0 {
             check("api", "routes", message("routes_on", &[]), "ok")
         } else {

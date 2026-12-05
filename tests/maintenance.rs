@@ -156,3 +156,62 @@ async fn the_doctor_flags_unknown_priorities(app: Application) -> laravel::Resul
     assert!(report.to_string().contains("warning"), "{report}");
     Ok(())
 }
+
+fn doctored(disk: &str, gate: bool) -> Application {
+    common::bare_parts(
+        common::environment(&[
+            ("TICKETS_ROUTES", "on"),
+            ("TICKETS_ATTACHMENTS_DISK", disk),
+            ("MEDIA_STREAM_ENABLED", "false"),
+        ]),
+        common::provider(),
+        gate,
+    )
+    .refresh_database()
+    .create()
+}
+
+fn unguarded() -> Application {
+    doctored("nowhere", false)
+}
+
+fn public() -> Application {
+    doctored("public", true)
+}
+
+fn status_of(report: &serde_json::Value, group: &str, name: &str) -> String {
+    report["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|check| check["section"] == group && check["code"] == name)
+        .map_or_else(String::new, |check| {
+            check["level"].as_str().unwrap_or_default().to_owned()
+        })
+}
+
+async fn report(app: &Application) -> serde_json::Value {
+    let json = app.command("tickets:doctor --json").await;
+    serde_json::from_str(json.output().trim()).unwrap_or_default()
+}
+
+// Docs findings 6b: `api/policy` and `attachments/temporary_urls` always answered ok.
+#[laravel::test(app = unguarded)]
+async fn the_doctor_checks_the_api_and_attachment_urls(app: Application) -> laravel::Result<()> {
+    let report = report(&app).await;
+    // No ability gate: the API's policy would refuse every agent.
+    assert_eq!(status_of(&report, "api", "policy"), "error", "{report}");
+    // The stream route is off and the disk mints no temporary URLs: every URL would fail.
+    assert_eq!(status_of(&report, "attachments", "temporary_urls"), "error", "{report}");
+    Ok(())
+}
+
+// The web-served `public` disk exposes private files.
+#[laravel::test(app = public)]
+async fn the_doctor_warns_about_the_public_disk(app: Application) -> laravel::Result<()> {
+    let report = report(&app).await;
+    assert_eq!(status_of(&report, "attachments", "disk"), "warning", "{report}");
+    assert_eq!(status_of(&report, "attachments", "temporary_urls"), "ok", "{report}");
+    assert_eq!(status_of(&report, "api", "policy"), "ok", "{report}");
+    Ok(())
+}
