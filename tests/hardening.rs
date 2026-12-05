@@ -632,10 +632,8 @@ async fn rules_that_cannot_be_enforced_are_refused(app: Application) -> laravel:
         .make("serial", tickets_for_rust_laravel::enums::FieldType::Text)
         .define()
         .await?;
-    laravel::db::table("ticket_fields")
-        .filter(laravel::db::col("id").eq(field.id))
-        .update(laravel::db::Values::new().set("rules", json!(["size:9"]).to_string()))
-        .await?;
+    let mut stored = field.clone();
+    laravel::model::update!(stored { rules: Some(json!(["size:9"])) }).await?;
     let ada = common::user("Ada", false).await?;
     let ticket = tickets()
         .make()
