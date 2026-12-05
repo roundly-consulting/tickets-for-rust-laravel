@@ -1,6 +1,7 @@
 //! Ticket numbers stay unique under concurrency (the PHP `ReferenceRaceTest`): many requests open
 //! tickets in one sequence at once, and every number from 1 up is handed out exactly once. A row
-//! lock on PostgreSQL; SQLite serialises writers (its busy refusals are retried, as a host would).
+//! lock on PostgreSQL and MySQL, where every racer must succeed on its own (the package retries a
+//! deadlock); SQLite serialises writers (its busy refusals are retried, as a host would).
 
 // Spawning a ticket creation proves its future `Send` through the whole action graph.
 #![recursion_limit = "256"]
@@ -35,11 +36,12 @@ fn create() -> Application {
     common::bare(envs).create()
 }
 
-/// Opens one ticket, retrying while the database is too busy to take the write.
+/// Opens one ticket; on SQLite, retrying while the database is too busy to take the write.
 async fn open(
     requester: package_toolkit_for_rust_laravel::reference::ModelRef,
     index: usize,
 ) -> Result<Ticket, TicketsError> {
+    let sqlite = std::env::var("DB_CONNECTION").map_or(true, |connection| connection == "sqlite");
     let mut attempts = 0;
     loop {
         attempts += 1;
@@ -53,7 +55,7 @@ async fn open(
         )
         .await;
         match outcome {
-            Err(TicketsError::Framework(_)) if attempts < 400 => tokio::task::yield_now().await,
+            Err(TicketsError::Framework(_)) if sqlite && attempts < 400 => tokio::task::yield_now().await,
             outcome => return outcome,
         }
     }
@@ -61,6 +63,14 @@ async fn open(
 
 #[laravel::test(app = create)]
 async fn references_are_unique_under_concurrency(app: Application) -> laravel::Result<()> {
+    // A28: several rounds on a fresh table; MySQL deadlocked the first inserts of a scope.
+    for _ in 0..5 {
+        Box::pin(round(&app)).await?;
+    }
+    Ok(())
+}
+
+async fn round(app: &Application) -> laravel::Result<()> {
     app.command("migrate:fresh --force").await.assert_successful();
     let requester = r(&common::user("Ada", false).await?);
     let tasks: Vec<_> = (0..RACERS)

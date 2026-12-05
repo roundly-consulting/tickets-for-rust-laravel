@@ -21,8 +21,12 @@ pub(crate) const FIELDS: &str = "lock:fields";
 pub(crate) const LINKS: &str = "lock:links";
 
 /// The `ticket_sequences` row of `scope`, created when missing, locked `FOR UPDATE` until the
-/// transaction ends. A racing insert is absorbed by a savepoint (a unique violation means the
-/// other transaction inserted it first), then the row is read again with a locking statement.
+/// transaction ends.
+///
+/// A missing row is never read with a locking statement first: on MySQL that takes a gap lock,
+/// and two racers' inserts then deadlock. It is upserted instead (the PHP `LockedRow` on MySQL),
+/// which waits for a racer's uncommitted insert rather than failing, and no savepoint is used, so
+/// a deadlock still reaches the transaction's retry untouched.
 pub(crate) async fn mutex(scope: &str) -> Result<TicketSequence, TicketsError> {
     let locked = || {
         TicketSequence::query()
@@ -30,21 +34,19 @@ pub(crate) async fn mutex(scope: &str) -> Result<TicketSequence, TicketsError> {
             .lock_for_update()
             .first()
     };
-    if let Some(row) = Box::pin(locked()).await? {
-        return Ok(row);
-    }
-    let now = crate::support::dates::now();
-    let values = Values::new()
-        .set("scope", scope.to_owned())
-        .set("next_number", 1_i64)
-        .set("created_at", now)
-        .set("updated_at", now);
-    let table = <TicketSequence as Model>::META.table;
-    let inserted = Box::pin(db::transaction(async |_tx| db::table(table).insert(values).await)).await;
-    match inserted {
-        Ok(_) => {}
-        Err(error) if db::is_unique_violation(&error) => {}
-        Err(error) => return Err(error.into()),
+    let exists = TicketSequence::query()
+        .filter(TicketSequence::scope.eq(scope.to_owned()))
+        .exists()
+        .await?;
+    if !exists {
+        let now = crate::support::dates::now();
+        let values = Values::new()
+            .set("scope", scope.to_owned())
+            .set("next_number", 1_i64)
+            .set("created_at", now)
+            .set("updated_at", now);
+        let table = <TicketSequence as Model>::META.table;
+        db::table(table).upsert([values], ["scope"], ["scope"]).await?;
     }
     Box::pin(locked())
         .await?

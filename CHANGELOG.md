@@ -61,3 +61,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - Statuses no longer tell a requester which tickets exist: endpoints that take a body check the
   viewer may see the ticket before validating it, and link and merge authorize the caller's own
   ticket before looking up the one named.
+- Concurrent first tickets in a new sequence scope no longer deadlock on MySQL: a missing
+  sequence row is upserted instead of read with a gap lock, and the test suite gains a MySQL leg.
