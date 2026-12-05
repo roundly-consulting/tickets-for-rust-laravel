@@ -20,6 +20,9 @@ use tickets_for_rust_laravel::resources::{self, Viewer};
 use tickets_for_rust_laravel::{Ticket, TicketActivity, TicketField, TicketTag, TicketsError, tickets};
 
 static EVENTS: LazyLock<Mutex<Vec<Value>>> = LazyLock::new(Mutex::default);
+// What each event says through the `TicketEvent` trait: (event, ticket reference, actor named).
+type Seen = (&'static str, String, bool);
+static SEEN: LazyLock<Mutex<Vec<Seen>>> = LazyLock::new(Mutex::default);
 
 /// A value as the PHP fixture writes it.
 trait Wire {
@@ -133,6 +136,19 @@ fn iso(at: Timestamp) -> String {
     at.strftime("%Y-%m-%dT%H:%M:%S+00:00").to_string()
 }
 
+macro_rules! through_the_trait {
+    ($app:ident, $($name:ident),* $(,)?) => {
+        $(
+            $app.events().listen(async |event: Event<$name>| -> laravel::Result<()> {
+                let reference = TicketEvent::ticket(&*event).reference.clone();
+                let actor = TicketEvent::actor(&*event).is_some();
+                SEEN.lock().unwrap().push((stringify!($name), reference, actor));
+                Ok(())
+            });
+        )*
+    };
+}
+
 macro_rules! capture {
     ($app:ident, $($name:ident { $($key:literal => $field:ident),* }),* $(,)?) => {
         $(
@@ -194,6 +210,42 @@ fn create() -> Application {
             TicketWatcherAdded { "ticket" => ticket, "watcher" => watcher, "actor" => actor },
             TicketWatcherRemoved { "ticket" => ticket, "watcher" => watcher, "actor" => actor },
         );
+        through_the_trait!(
+            app,
+            GuestAccessRevoked,
+            TicketAssigned,
+            TicketAttachmentAdded,
+            TicketAttachmentRemoved,
+            TicketCategoryChanged,
+            TicketClosed,
+            TicketCommentDeleted,
+            TicketCommentUpdated,
+            TicketCreated,
+            TicketDeleted,
+            TicketDueDateChanged,
+            TicketDueSoon,
+            TicketFieldsChanged,
+            TicketFirstResponded,
+            TicketLinked,
+            TicketMentioned,
+            TicketMerged,
+            TicketNoteAdded,
+            TicketOverdue,
+            TicketPriorityChanged,
+            TicketReopened,
+            TicketReplied,
+            TicketRequesterChanged,
+            TicketResolved,
+            TicketRestored,
+            TicketStatusChanged,
+            TicketTagged,
+            TicketUnassigned,
+            TicketUnlinked,
+            TicketUntagged,
+            TicketUpdated,
+            TicketWatcherAdded,
+            TicketWatcherRemoved,
+        );
     })
     .create()
 }
@@ -236,6 +288,7 @@ async fn scenario(app: &Application) -> laravel::Result<()> {
     };
     at(0);
     EVENTS.lock().unwrap().clear();
+    SEEN.lock().unwrap().clear();
     // The PHP fixture fakes notifications: whether one goes out is decided as it is sent, its
     // content rendered at the end. The queue fake keeps the jobs for that.
     let queue = laravel::queue::fake().only::<DeliverTicketNotification>();
@@ -745,7 +798,13 @@ async fn scenario(app: &Application) -> laravel::Result<()> {
         index.insert(name.to_owned(), listed);
     }
 
+    let seen = SEEN.lock().unwrap().clone();
+    assert!(seen.iter().all(|(_, reference, _)| !reference.is_empty()));
+    assert!(seen.iter().any(|(name, _, actor)| *name == "TicketCreated" && *actor));
+    assert!(seen.iter().any(|(name, _, actor)| *name == "TicketOverdue" && !*actor));
     let events = EVENTS.lock().unwrap().clone();
+    let converted = events.iter().filter(|event| event["event"] == "GuestConverted").count();
+    assert_eq!(seen.len() + converted, events.len());
     let actual = json!({
         "references": references,
         "errors": errors,
