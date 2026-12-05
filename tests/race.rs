@@ -15,6 +15,9 @@ use tickets_for_rust_laravel::{Ticket, TicketsError, tickets};
 
 use common::r;
 
+/// The tests share one database: they run one at a time.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// How many tickets open at once.
 const RACERS: usize = 16;
 
@@ -63,6 +66,7 @@ async fn open(
 
 #[laravel::test(app = create)]
 async fn references_are_unique_under_concurrency(app: Application) -> laravel::Result<()> {
+    let _serial = SERIAL.lock().await;
     // A28: several rounds on a fresh table; MySQL deadlocked the first inserts of a scope.
     for _ in 0..5 {
         Box::pin(round(&app)).await?;
@@ -92,5 +96,59 @@ async fn round(app: &Application) -> laravel::Result<()> {
     assert_eq!(numbers, expected);
     let stored = Ticket::query().count().await?;
     assert_eq!(stored, u64::try_from(RACERS).unwrap_or_default());
+    Ok(())
+}
+
+// B24: on MySQL's REPEATABLE READ, the tag lookup after `lock:tags` was a plain read of the
+// snapshot an earlier read opened, so a tag another request had just committed was missed and
+// created twice (global tags have NULL scope columns, which a unique index does not compare).
+#[laravel::test(app = create)]
+async fn a_tag_committed_meanwhile_is_found(app: Application) -> laravel::Result<()> {
+    let _serial = SERIAL.lock().await;
+    if std::env::var("DB_CONNECTION").map_or(true, |connection| connection == "sqlite") {
+        // SQLite serialises writers; the stale snapshot can't happen there.
+        return Ok(());
+    }
+    app.command("migrate:fresh --force").await.assert_successful();
+    let requester = r(&common::user("Ada", false).await?);
+    let (opened, wait_opened) = tokio::sync::oneshot::channel::<()>();
+    let (committed, wait_committed) = tokio::sync::oneshot::channel::<()>();
+    let first = {
+        let requester = requester.clone();
+        laravel::task::spawn(async move {
+            laravel::db::transaction(async move |_tx| {
+                // The snapshot opens here, before the other request commits its tag.
+                tickets_for_rust_laravel::TicketTag::query().count().await?;
+                let _ = opened.send(());
+                let _ = wait_committed.await;
+                Box::pin(
+                    tickets()
+                        .make()
+                        .subject("First")
+                        .requester(requester)
+                        .tags(["Urgent"])
+                        .as_system()
+                        .create(),
+                )
+                .await
+                .map_err(laravel::Error::from)
+            })
+            .await
+        })
+    };
+    let _ = wait_opened.await;
+    Box::pin(
+        tickets()
+            .make()
+            .subject("Second")
+            .requester(requester)
+            .tags(["Urgent"])
+            .as_system()
+            .create(),
+    )
+    .await?;
+    let _ = committed.send(());
+    first.await??;
+    assert_eq!(tickets_for_rust_laravel::TicketTag::query().count().await?, 1);
     Ok(())
 }

@@ -65,6 +65,10 @@ pub(crate) fn in_scope(project_type: Option<&str>, project_id: Option<i64>) -> C
 }
 
 /// The tag (trashed included) of the scope whose slug the name makes.
+///
+/// Called under the `lock:tags` advisory row, and a locking read: on MySQL's REPEATABLE READ a
+/// plain read would see the snapshot an earlier read of the transaction opened (before the wait
+/// on the lock) and miss a tag the lock's previous holder just committed.
 pub(crate) async fn find(
     name: &str,
     project_type: Option<&str>,
@@ -73,6 +77,7 @@ pub(crate) async fn find(
     Ok(TicketTag::query()
         .filter(in_scope(project_type, project_id))
         .filter(TicketTag::slug.eq(slug(name)))
+        .lock_for_update()
         .first()
         .await?)
 }

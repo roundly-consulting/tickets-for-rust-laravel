@@ -76,3 +76,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   loads every comment body.
 - A tag looked up by name compares the slug cut as the stored one (80 characters), so a long
   transliterated name finds its tag instead of making `-2`, `-3` copies.
+- The tag lookup under `lock:tags` is a locking read, so on MySQL a tag another request just
+  committed is found instead of created twice.
