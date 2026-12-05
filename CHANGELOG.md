@@ -38,3 +38,10 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   `TICKETS_ATTACHMENTS_MAX_KB` is capped so the byte limit can't overflow.
 - Durations add as Carbon does in the application's zone (`APP_TIMEZONE`, default UTC): Jan 31 +
   `P1M` is Mar 3, and a calendar day across a DST change is 23 or 25 hours.
+- `TICKETS_ROUTES_PREFIX` and `TICKETS_GUESTS=off` are honoured: the routes read the
+  application's settings when they mount, not the defaults.
+- The guest routes are stateless in session mode too, so a guest front end on another origin
+  is no longer refused with 419.
+- Guest attachment URLs expire with the guest's link instead of a fresh link TTL.
+- The API throttle runs after authentication and counts each user (with `api_via` every client
+  behind one IP shared it); the guest throttle counts per IP and ticket.

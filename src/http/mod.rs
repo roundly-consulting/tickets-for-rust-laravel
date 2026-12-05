@@ -6,12 +6,10 @@
 //! throttled one a `Retry-After` header); invalid input answers `422 {message, errors}`.
 //!
 //! The provider mounts the routes once it knows the user type
-//! ([`TicketsServiceProvider::api`](crate::TicketsServiceProvider::api)). To mount them yourself:
-//!
-//! ```ignore
-//! route.prefix("/api").middleware(MyAuth).group(tickets_for_rust_laravel::http::routes::<User>);
-//! route.prefix("/api").group(tickets_for_rust_laravel::http::guest_routes);
-//! ```
+//! ([`TicketsServiceProvider::api`](crate::TicketsServiceProvider::api) or
+//! [`api_via`](crate::TicketsServiceProvider::api_via)), reading `TICKETS_ROUTES_PREFIX` and
+//! `TICKETS_GUESTS` from the application's settings. The guest routes are always stateless (the
+//! PHP `api` group): a signed link needs no session and no CSRF token.
 
 pub mod guest;
 pub(crate) mod input;
@@ -64,22 +62,38 @@ fn per_minute(limit: u32) -> u32 {
     limit.max(1)
 }
 
-/// The API throttle (`tickets-api`), read per request so the routes mount before the config exists.
-#[derive(Debug, Clone, Copy)]
-struct ApiThrottle;
+/// The API throttle (`tickets-api`), after authentication: it counts each signed-in user, as
+/// the PHP limiter keys by user, and reads its limit per request.
+struct ApiThrottle<U>(std::marker::PhantomData<fn() -> U>);
 
-impl Middleware for ApiThrottle {
-    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let limit = TicketsConfig::current().api_rate_limit().unwrap_or(120);
-        Throttle::per_minute(per_minute(limit))
-            .bucket("tickets-api")
-            .handle(request, next)
-            .await
+impl<U> ApiThrottle<U> {
+    const fn new() -> Self {
+        Self(std::marker::PhantomData)
     }
 }
 
-fn prefix() -> String {
-    let prefix = TicketsConfig::current().route_prefix().unwrap_or_default();
+impl<U> Clone for ApiThrottle<U> {
+    fn clone(&self) -> Self {
+        Self::new()
+    }
+}
+
+impl<U: ApiUser> Middleware for ApiThrottle<U> {
+    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        let limit = TicketsConfig::current().api_rate_limit().unwrap_or(120);
+        let throttle = Throttle::per_minute(per_minute(limit)).bucket("tickets-api");
+        let throttle = match request.user::<U>().await? {
+            Some(user) => throttle.by(format!("{}:{}", U::META.morph, U::META.key.get(&user))),
+            None => throttle,
+        };
+        throttle.handle(request, next).await
+    }
+}
+
+/// The routes' prefix (`TICKETS_ROUTES_PREFIX`), from the application's settings: the provider
+/// mounts the routes before any request (or `Context`) exists.
+fn prefix(config: &TicketsConfig) -> String {
+    let prefix = config.route_prefix().unwrap_or_default();
     if prefix.is_empty() {
         String::new()
     } else {
@@ -89,42 +103,49 @@ fn prefix() -> String {
 
 /// Mounts the API in the `web` group, behind `Authenticate` (the session guard).
 pub(crate) fn register<U: ApiUser>(app: &mut Registrar) {
-    let prefix = prefix();
+    let config = app.config().section::<TicketsConfig>().clone();
+    let prefix = prefix(&config);
+    let api = prefix.clone();
     app.routing().web(move |route| {
-        route.prefix(&prefix).group(|route| {
+        route.prefix(&api).group(|route| {
             route
-                .middleware(ApiThrottle)
                 .middleware(Authenticate)
+                .middleware(ApiThrottle::<U>::new())
                 .group(routes::<U>);
-            guest_routes(route);
         });
     });
+    mount_guests(app, &config, prefix);
 }
 
 /// Mounts the API behind the request guard `G` (API tokens), stateless.
 pub(crate) fn register_via<U: ApiUser, G: RequestGuard<User = U>>(app: &mut Registrar) {
-    let prefix = prefix();
+    let config = app.config().section::<TicketsConfig>().clone();
+    let prefix = prefix(&config);
+    let api = prefix.clone();
     app.routing().routes(move |route| {
-        route.prefix(&prefix).group(|route| {
+        route.prefix(&api).group(|route| {
             route
-                .middleware(ApiThrottle)
                 .middleware(Authenticate::via::<G>())
+                .middleware(ApiThrottle::<U>::new())
                 .group(routes::<U>);
-            guest_routes(route);
         });
     });
+    mount_guests(app, &config, prefix);
 }
 
-/// The guest routes, when `TICKETS_GUESTS` is on: signed links, no sign-in.
-pub fn guest_routes(route: &mut Router) {
-    if TicketsConfig::current().guests.0 {
-        guest::routes(route);
+/// The guest routes, when `TICKETS_GUESTS` is on: signed links, no sign-in, stateless in both
+/// modes (the PHP `api` group).
+fn mount_guests(app: &mut Registrar, config: &TicketsConfig, prefix: String) {
+    if config.guests.0 {
+        app.routing().routes(move |route| {
+            route.prefix(&prefix).group(guest::routes);
+        });
     }
 }
 
 /// Every signed-in route (the PHP `tickets.*` names), without authentication middleware: each
 /// answers `401` without a signed-in user.
-pub fn routes<U: ApiUser>(route: &mut Router) {
+fn routes<U: ApiUser>(route: &mut Router) {
     route.get("/tickets", tickets_index::<U>);
     route.post("/tickets", tickets_store::<U>);
     route.post("/tickets/bulk", bulk::<U>);

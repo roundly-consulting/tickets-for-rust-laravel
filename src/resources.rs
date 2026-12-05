@@ -22,6 +22,13 @@ use crate::support::{attachments, comments, dates, fields, guests, text, visibil
 /// How long an attachment URL lives.
 pub const LIFETIME_MINUTES: i64 = 5;
 
+/// The guest link a guest viewer came in on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GuestLink {
+    pub(crate) version: i64,
+    pub(crate) expires: laravel::time::Timestamp,
+}
+
 /// Who is looking (the PHP `Viewer`): a signed-in user (an agent or not) or a guest on a
 /// signed link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,8 +38,8 @@ pub struct Viewer {
     agent: bool,
     /// Whether the viewer came in on a guest link.
     pub guest: bool,
-    /// The guest link's access version, for the guest attachment URLs.
-    pub(crate) guest_link: Option<(String, i64)>,
+    /// The guest link's access version and expiry, for the guest attachment URLs.
+    pub(crate) guest_link: Option<GuestLink>,
 }
 
 impl Viewer {

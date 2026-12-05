@@ -19,22 +19,28 @@ use crate::models::{Ticket, TicketGuest};
 use crate::resources::{self, Viewer};
 use crate::support::attachments;
 
-/// The guest throttle (`tickets-guest`), read per request.
+/// The guest throttle (`tickets-guest`), keyed by IP and ticket as in PHP, read per request.
 #[derive(Debug, Clone, Copy)]
 struct GuestThrottle;
 
 impl Middleware for GuestThrottle {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let limit = TicketsConfig::current().guest_rate_limit().unwrap_or(30);
+        let ticket = request
+            .path()
+            .split_once("/tickets/guest/")
+            .map_or("", |(_, rest)| rest.split('/').next().unwrap_or_default())
+            .to_owned();
         Throttle::per_minute(limit.max(1))
             .bucket("tickets-guest")
+            .by(format!("{}|{ticket}", request.ip()))
             .handle(request, next)
             .await
     }
 }
 
 /// Registers the guest routes under `tickets/guest/{ticket}`.
-pub fn routes(route: &mut Router) {
+pub(crate) fn routes(route: &mut Router) {
     route.middleware(GuestThrottle).group(|route| {
         route.get("/tickets/guest/{ticket}", show);
         route.post("/tickets/guest/{ticket}/replies", reply);
@@ -54,7 +60,10 @@ struct Link {
 impl Link {
     fn viewer(&self) -> Viewer {
         let mut viewer = Viewer::guest(&self.guest);
-        viewer.guest_link = Some((self.ticket.reference.clone(), self.version));
+        viewer.guest_link = Some(crate::resources::GuestLink {
+            version: self.version,
+            expires: self.expires,
+        });
         viewer
     }
 
@@ -252,13 +261,16 @@ pub async fn transition(
 ///
 /// A link that can't be signed (no guest routes, no app key).
 pub(crate) fn attachment_url(ticket: &Ticket, viewer: &Viewer, uuid: &str) -> laravel::Result<String> {
-    let version = viewer
-        .guest_link
-        .as_ref()
-        .map_or(ticket.guest_access_version, |(_, version)| *version);
-    let expires = TicketsConfig::current()
-        .link_expiry(crate::support::dates::now())
-        .map_err(|error| laravel::Error::msg(error.to_string()))?;
+    // A guest on a link: its own version and expiry, so no attachment URL outlives the link.
+    let (version, expires) = match &viewer.guest_link {
+        Some(link) => (link.version, link.expires),
+        None => (
+            ticket.guest_access_version,
+            TicketsConfig::current()
+                .link_expiry(crate::support::dates::now())
+                .map_err(|error| laravel::Error::msg(error.to_string()))?,
+        ),
+    };
     laravel::url::temporary_signed_route(
         attachment,
         expires,
