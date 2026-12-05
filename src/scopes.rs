@@ -369,7 +369,10 @@ fn bounds(kind: FieldType, from: Option<&str>, to: Option<&str>) -> Option<(Attr
         _ => (
             from.map_or_else(|| date("0001-01-01T00:00:00Z"), ranged),
             match to {
-                None => date("9999-12-31T23:59:59Z"),
+                // PHP's 9999-12-31 23:59:59 lies past the latest instant a Timestamp holds.
+                None => Some(AttributeValue::DateTime(
+                    Timestamp::MAX.to_zoned_datetime(laravel::time::tz::TimeZone::UTC),
+                )),
                 Some(text) if kind == FieldType::DateTime && dates::is_whole_day(text) => dates::day_bound(text, true)
                     .map(|at| at.to_zoned_datetime(laravel::time::tz::TimeZone::UTC))
                     .map(AttributeValue::DateTime),
