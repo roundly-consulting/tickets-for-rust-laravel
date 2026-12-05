@@ -130,3 +130,25 @@ async fn rows_written_by_the_api_read_back(app: Application) -> laravel::Result<
     assert!(handle.ticket().is_closed());
     Ok(())
 }
+
+// Docs findings 6b: the PHP factory's states (`requestedBy`, `assignedTo`, `inProject`, `inStatus`).
+#[laravel::test(app = common::create)]
+async fn the_ticket_factory_has_the_php_states(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let project = common::project("Apollo", "APL").await?;
+    let ticket = Ticket::factory()
+        .requested_by(&r(&ada))
+        .assigned_to(&r(&grace))
+        .in_project(&r(&project))
+        .in_status("in_progress")
+        .create()
+        .await?;
+    assert_eq!(ticket.requester(), r(&ada));
+    assert_eq!(ticket.assignee(), Some(r(&grace)));
+    assert!(ticket.assigned_at.is_some());
+    assert_eq!(ticket.project(), Some(r(&project)));
+    assert_eq!(ticket.status.as_deref(), Some("in_progress"));
+    Ok(())
+}

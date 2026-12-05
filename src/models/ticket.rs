@@ -260,4 +260,41 @@ impl TicketFactory {
             guest_access_version: 1_i64,
         })
     }
+
+    /// Requested by `requester` (the PHP `requestedBy`).
+    #[must_use]
+    pub fn requested_by(self, requester: &ModelRef) -> Self {
+        let (kind, id) = (requester.kind.clone(), int_key(requester));
+        self.state(move |ticket, _| ticket.requester_type(&kind).requester_id(id))
+    }
+
+    /// Assigned to `assignee`, now (the PHP `assignedTo`).
+    #[must_use]
+    pub fn assigned_to(self, assignee: &ModelRef) -> Self {
+        let (kind, id) = (assignee.kind.clone(), int_key(assignee));
+        self.state(move |ticket, _| {
+            ticket
+                .assignee_type(Some(kind.clone()))
+                .assignee_id(Some(id))
+                .assigned_at(Some(crate::support::dates::now()))
+        })
+    }
+
+    /// In the project `project` (the PHP `inProject`).
+    #[must_use]
+    pub fn in_project(self, project: &ModelRef) -> Self {
+        let (kind, id) = (project.kind.clone(), int_key(project));
+        self.state(move |ticket, _| ticket.project_type(Some(kind.clone())).project_id(Some(id)))
+    }
+
+    /// Stored directly in the state `status` of the lifecycle in use (the PHP `inStatus`).
+    #[must_use]
+    pub fn in_status(self, status: &str) -> Self {
+        let status = status.to_owned();
+        self.state(move |ticket, _| ticket.status(Some(status.clone())))
+    }
+}
+
+fn int_key(reference: &ModelRef) -> i64 {
+    crate::parties::int_key(&reference.id).unwrap_or_default()
 }

@@ -86,3 +86,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   `TicketLifecycleDefinition` trait (the PHP `tickets.lifecycle`): automations, status
   categories, scopes and the due-date sweep follow it, and the boot checks it
   (`validate_lifecycle`).
+- `TicketFactory` gains the PHP factory's states: `requested_by`, `assigned_to`, `in_project`
+  and `in_status`.
