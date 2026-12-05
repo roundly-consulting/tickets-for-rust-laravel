@@ -43,6 +43,45 @@ pub trait TicketParty: Model<Key = i64> + Serialize {
     fn can_be_agent(&self) -> bool {
         true
     }
+
+    /// The tickets this model requested, kept ones only (the PHP `requestedTickets`).
+    fn requested_tickets(&self) -> laravel::db::Builder<Ticket> {
+        Ticket::query()
+            .filter(crate::scopes::requested_by(&ModelRef::of(self)))
+            .filter(Ticket::kept())
+    }
+
+    /// The tickets assigned to this model, kept ones only (the PHP `assignedTickets`).
+    fn assigned_tickets(&self) -> laravel::db::Builder<Ticket> {
+        Ticket::query()
+            .filter(crate::scopes::assigned_to(&[ModelRef::of(self)]))
+            .filter(Ticket::kept())
+    }
+
+    /// The tickets this model watches, kept ones only (the PHP `watchedTickets`).
+    fn watched_tickets(&self) -> laravel::db::Builder<Ticket> {
+        Ticket::query()
+            .filter(crate::scopes::watched_by(&ModelRef::of(self)))
+            .filter(Ticket::kept())
+    }
+
+    /// The tickets this model may see, kept ones only (the PHP `visibleTickets`).
+    fn visible_tickets(&self) -> impl Future<Output = laravel::db::Builder<Ticket>> + Send
+    where
+        Self: Sync,
+    {
+        let reference = ModelRef::of(self);
+        async move {
+            Ticket::query()
+                .filter(Box::pin(crate::scopes::visible_to(&reference)).await)
+                .filter(Ticket::kept())
+        }
+    }
+
+    /// A ticket this model requests, built through the manager (the PHP `openTicket`).
+    fn open_ticket(&self) -> crate::manager::TicketBuilder {
+        crate::tickets().make().requester(ModelRef::of(self))
+    }
 }
 
 /// A host model a ticket can be assigned to: a user, a team, a queue (the PHP `Assignee`
@@ -81,6 +120,47 @@ pub trait TicketAssignee: TicketParty {
 pub trait TicketProject: Model<Key = i64> {
     /// The prefix: an upper-case letter, then up to nine upper-case letters or digits.
     fn ticket_reference_prefix(&self) -> String;
+
+    /// The project's tickets, kept ones only (the PHP `HasTickets::tickets`).
+    fn tickets(&self) -> laravel::db::Builder<Ticket> {
+        Ticket::query()
+            .filter(crate::scopes::in_project(Some(&ModelRef::of(self))))
+            .filter(Ticket::kept())
+    }
+
+    /// The project's own categories (the PHP `ticketCategories`).
+    fn ticket_categories(&self) -> laravel::db::Builder<crate::models::TicketCategory> {
+        use crate::models::TicketCategory;
+        TicketCategory::query()
+            .filter(TicketCategory::project_type.eq(Some(Self::META.morph.to_owned())))
+            .filter(TicketCategory::project_id.eq(Some(*Self::META.key.get(self))))
+    }
+
+    /// The project's own fields (the PHP `ticketFields`).
+    fn ticket_fields(&self) -> laravel::db::Builder<crate::models::TicketField> {
+        use crate::models::TicketField;
+        TicketField::query()
+            .filter(TicketField::project_type.eq(Some(Self::META.morph.to_owned())))
+            .filter(TicketField::project_id.eq(Some(*Self::META.key.get(self))))
+    }
+
+    /// The project's own tags (the PHP `ticketTags`).
+    fn ticket_tags(&self) -> laravel::db::Builder<crate::models::TicketTag> {
+        use crate::models::TicketTag;
+        TicketTag::query()
+            .filter(TicketTag::project_type.eq(Some(Self::META.morph.to_owned())))
+            .filter(TicketTag::project_id.eq(Some(*Self::META.key.get(self))))
+    }
+
+    /// The manager scoped to this project (the PHP `ticketing`).
+    fn ticketing(&self) -> crate::manager::ProjectTickets {
+        crate::tickets().project(ModelRef::of(self))
+    }
+
+    /// A ticket in this project, built through the manager (the PHP `openTicket`).
+    fn open_ticket(&self) -> crate::manager::TicketBuilder {
+        self.ticketing().make()
+    }
 }
 
 fn column_text<M: Serialize>(model: &M, column: &str) -> Option<String> {

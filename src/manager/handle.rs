@@ -295,6 +295,19 @@ impl TicketHandle {
         Ok(names)
     }
 
+    /// The transitions that may apply now, with their labels and inputs (the API's list).
+    pub(crate) async fn available_transitions(
+        &self,
+    ) -> Result<Vec<lifecycle_for_rust_laravel::data::AvailableTransition>, TicketsError> {
+        let mut available = Vec::new();
+        for transition in self.lifecycle().allowed_transitions(false).await? {
+            if !start::refuse(&self.ticket, &transition.name).await? {
+                available.push(transition);
+            }
+        }
+        Ok(available)
+    }
+
     /// The current status.
     ///
     /// # Errors

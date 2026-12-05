@@ -32,9 +32,23 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// Register the ticket with the lifecycle and media-library providers too:
 /// `LifecycleServiceProvider::new().subject::<Ticket>()` and
 /// `MediaLibraryServiceProvider::default().model::<Ticket>()`.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct TicketsServiceProvider {
     roles: Roles,
+    api: Option<Mount>,
+}
+
+/// Mounts the JSON API for the host's user type.
+type Mount = Arc<dyn Fn(&mut Registrar) + Send + Sync>;
+
+impl std::fmt::Debug for TicketsServiceProvider {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TicketsServiceProvider")
+            .field("roles", &self.roles)
+            .field("api", &self.api.is_some())
+            .finish()
+    }
 }
 
 impl TicketsServiceProvider {
@@ -72,6 +86,22 @@ impl TicketsServiceProvider {
         self.roles.project::<M>(alias);
         self
     }
+
+    /// Serves the JSON API (with `TICKETS_ROUTES=on`) to users of type `U`, signed in through the
+    /// session guard: the routes run in the `web` group under `TICKETS_ROUTES_PREFIX`.
+    #[must_use]
+    pub fn api<U: crate::http::ApiUser>(mut self) -> Self {
+        self.api = Some(Arc::new(crate::http::register::<U>));
+        self
+    }
+
+    /// Serves the JSON API (with `TICKETS_ROUTES=on`) to users the request guard `G` finds
+    /// (API tokens), stateless.
+    #[must_use]
+    pub fn api_via<U: crate::http::ApiUser, G: laravel::auth::RequestGuard<User = U>>(mut self) -> Self {
+        self.api = Some(Arc::new(crate::http::register_via::<U, G>));
+        self
+    }
 }
 
 impl ServiceProvider for TicketsServiceProvider {
@@ -107,7 +137,11 @@ impl ServiceProvider for TicketsServiceProvider {
             .listen(listeners::overdue)
             .listen(listeners::due_soon)
             .listen(listeners::merged);
-        crate::http::routes(app);
+        if let Some(mount) = &self.api
+            && app.config().section::<TicketsConfig>().routes.0
+        {
+            mount(app);
+        }
     }
 
     // Boot only validates; the trait makes it async.

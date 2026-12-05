@@ -1,0 +1,86 @@
+//! Ticket numbers stay unique under concurrency (the PHP `ReferenceRaceTest`): many requests open
+//! tickets in one sequence at once, and every number from 1 up is handed out exactly once. A row
+//! lock on PostgreSQL; SQLite serialises writers (its busy refusals are retried, as a host would).
+
+// Spawning a ticket creation proves its future `Send` through the whole action graph.
+#![recursion_limit = "256"]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use laravel::testing::prelude::*;
+use tickets_for_rust_laravel::{Ticket, TicketsError, tickets};
+
+use common::r;
+
+/// How many tickets open at once.
+const RACERS: usize = 16;
+
+/// A real database the tasks share (no per-test transaction): a file on SQLite, the CI database
+/// on PostgreSQL.
+fn create() -> Application {
+    let connection = std::env::var("DB_CONNECTION").unwrap_or_else(|_| "sqlite".to_owned());
+    let url = if connection == "sqlite" {
+        let path = std::env::temp_dir().join(format!("tickets-race-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        format!("sqlite://{}?mode=rwc&busy_timeout=5000", path.display())
+    } else {
+        std::env::var("DATABASE_URL").unwrap_or_default()
+    };
+    let mut envs = common::environment(&[]);
+    envs.retain(|(key, _)| key != "DB_CONNECTION" && key != "DATABASE_URL");
+    envs.push(("DB_CONNECTION".to_owned(), connection));
+    envs.push(("DATABASE_URL".to_owned(), url));
+    common::bare(envs).create()
+}
+
+/// Opens one ticket, retrying while the database is too busy to take the write.
+async fn open(
+    requester: package_toolkit_for_rust_laravel::reference::ModelRef,
+    index: usize,
+) -> Result<Ticket, TicketsError> {
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let outcome = Box::pin(
+            tickets()
+                .make()
+                .subject(format!("Racer {index}"))
+                .requester(requester.clone())
+                .as_system()
+                .create(),
+        )
+        .await;
+        match outcome {
+            Err(TicketsError::Framework(_)) if attempts < 400 => tokio::task::yield_now().await,
+            outcome => return outcome,
+        }
+    }
+}
+
+#[laravel::test(app = create)]
+async fn references_are_unique_under_concurrency(app: Application) -> laravel::Result<()> {
+    app.command("migrate:fresh --force").await.assert_successful();
+    let requester = r(&common::user("Ada", false).await?);
+    let tasks: Vec<_> = (0..RACERS)
+        .map(|index| {
+            let requester = requester.clone();
+            laravel::task::spawn(async move { open(requester, index).await })
+        })
+        .collect();
+    let mut numbers = BTreeSet::new();
+    for task in tasks {
+        let ticket = task.await??;
+        assert!(
+            numbers.insert(ticket.number),
+            "number {} handed out twice",
+            ticket.number
+        );
+    }
+    let expected: BTreeSet<i64> = (1..=i64::try_from(RACERS).unwrap_or_default()).collect();
+    assert_eq!(numbers, expected);
+    let stored = Ticket::query().count().await?;
+    assert_eq!(stored, u64::try_from(RACERS).unwrap_or_default());
+    Ok(())
+}

@@ -10,6 +10,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name").nullable();
             table.string("email").nullable();
             table.boolean("is_agent").default(false);
+            table.string("password").default("");
+            table.string("remember_token").nullable();
             table.timestamps();
         })
         .await?;

@@ -243,25 +243,29 @@ async fn scenario(app: &Application) -> laravel::Result<()> {
     let ada = laravel::model::create!(common::User {
         name: Some("Ada".to_owned()),
         email: Some("ada@example.test".to_owned()),
-        is_agent: false
+        is_agent: false,
+        password: "",
     })
     .await?;
     let grace = laravel::model::create!(common::User {
         name: Some("Grace".to_owned()),
         email: Some("grace@example.test".to_owned()),
-        is_agent: true
+        is_agent: true,
+        password: "",
     })
     .await?;
     let cy = laravel::model::create!(common::User {
         name: Some("Cy".to_owned()),
         email: Some("cy@example.test".to_owned()),
-        is_agent: false
+        is_agent: false,
+        password: "",
     })
     .await?;
     let linus = laravel::model::create!(common::User {
         name: Some("Linus".to_owned()),
         email: Some("linus@example.test".to_owned()),
-        is_agent: true
+        is_agent: true,
+        password: "",
     })
     .await?;
     let ops = common::team("Ops", &[]).await?;

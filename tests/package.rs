@@ -7,7 +7,7 @@ const ACTIONS: usize = 47;
 
 #[test]
 fn runtime_dependencies_follow_the_policy() {
-    testing_for_rust_laravel::deps::assert_runtime_deps_allowed(DIR, &["async-trait"]);
+    testing_for_rust_laravel::deps::assert_runtime_deps_allowed(DIR, &["async-trait", "image", "simd-adler32", "rsa"]);
 }
 
 #[test]

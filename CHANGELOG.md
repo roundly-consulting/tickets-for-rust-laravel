@@ -5,3 +5,20 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
+
+### Added
+
+- Tickets with per-project references (`TCK-42`, `SUP-7`), unique under concurrency, on the
+  lifecycle crate's status workflow (start, wait, hold, resume, resolve, reopen, close, dismiss).
+- Requesters (host models or guests), assignment with strategies, watchers, tags, links with
+  cycle checks, merge, categories with defaults, custom fields with rules and draft states
+  (`TICKETS_FIELDS_DEFER_REQUIRED_IN`, `defer_required_fields()`, `fields().assert_required()`).
+- The conversation (replies, internal notes, mentions, edits) on the comments crate, and
+  attachments on the media library.
+- SLA due dates, the due-soon and overdue sweep, auto-close, and the activity log.
+- Events for every change, queued notifications through a `TicketNotifier`, the console commands
+  and the schedule.
+- The `tickets()` manager, handles, builders and the `TicketsFake`; host traits for requesters,
+  assignees and projects.
+- JSON resources without class names, the index filters and sorts, and the opt-in JSON API with
+  guest links (`TicketsServiceProvider::api::<User>()`, `TICKETS_ROUTES=on`).

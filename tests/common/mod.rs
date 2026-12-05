@@ -35,11 +35,17 @@ laravel::db::migrations!(pub fn fixture_migrations = "tests/migrations");
 pub const DIR: &str = env!("CARGO_MANIFEST_DIR");
 
 #[model(table = "users", morph = "User")]
+#[derive(laravel::auth::Authenticatable)]
 pub struct User {
     pub id: i64,
+    #[auth(username)]
     pub name: Option<String>,
     pub email: Option<String>,
     pub is_agent: bool,
+    #[serde(skip)]
+    pub password: laravel::hash::PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<laravel::auth::RememberToken>,
     pub created_at: Option<laravel::time::Timestamp>,
     pub updated_at: Option<laravel::time::Timestamp>,
 }
@@ -175,6 +181,7 @@ pub fn environment(envs: &[(&str, &str)]) -> Vec<(String, String)> {
 
 pub fn provider() -> TicketsServiceProvider {
     TicketsServiceProvider::new()
+        .api::<User>()
         .requester::<User>("user")
         .assignable::<User>("user")
         .assignable::<Team>("team")
@@ -182,6 +189,11 @@ pub fn provider() -> TicketsServiceProvider {
 }
 
 pub fn configure_with(envs: &[(&str, &str)]) -> ApplicationBuilder {
+    bare(environment(envs)).refresh_database()
+}
+
+/// The suite's application without a per-test database transaction.
+pub fn bare(envs: Vec<(String, String)>) -> ApplicationBuilder {
     testing_for_rust_laravel::app::configure(
         DIR,
         MediaLibraryServiceProvider::default()
@@ -198,13 +210,15 @@ pub fn configure_with(envs: &[(&str, &str)]) -> ApplicationBuilder {
         providers.add(query_builder_for_rust_laravel::QueryBuilderServiceProvider);
         providers.add(provider());
     })
-    .with_envs(environment(envs))
+    .with_auth(|auth, _| {
+        auth.session::<laravel::model::Users<User>>();
+    })
+    .with_envs(envs)
     .with_migrations(fixture_migrations())
     .with_services(|app| {
         app.instance_as(Arc::new(Gate) as Arc<dyn TicketsGate>);
         app.instance_as(Arc::new(Recorder) as Arc<dyn TicketNotifier>);
     })
-    .refresh_database()
 }
 
 pub fn configure() -> ApplicationBuilder {
@@ -224,6 +238,7 @@ pub async fn user(name: &str, agent: bool) -> laravel::Result<User> {
         name: Some(name.to_owned()),
         email: Some(format!("{}@example.com", name.to_lowercase())),
         is_agent: agent,
+        password: "",
     })
     .await
 }
