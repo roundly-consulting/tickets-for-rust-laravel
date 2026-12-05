@@ -1,16 +1,19 @@
 //! Wave 6b dual-review fixes: request-driven work stays bounded and scoped.
 
 #![allow(clippy::too_many_lines)]
+#![recursion_limit = "256"]
 
 mod common;
 
 use std::time::{Duration, Instant};
 
+use laravel::event::Event;
 use laravel::testing::prelude::*;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use query_builder_for_rust_laravel::{QueryBuilderConfig, UnknownParameterMode};
 use serde_json::{Value, json};
 use tickets_for_rust_laravel::data::{CategoryData, GuestData, TagData};
+use tickets_for_rust_laravel::events::{TicketAssigned, TicketCreated};
 use tickets_for_rust_laravel::index;
 use tickets_for_rust_laravel::resources::Viewer;
 use tickets_for_rust_laravel::{AgentScope, Ticket, TicketsConfig, TicketsError, tickets};
@@ -312,5 +315,89 @@ async fn agents_manage_guest_watchers(app: Application) -> laravel::Result<()> {
     )
     .await;
     assert!(matches!(status, 200 | 201), "{status} {body}");
+    Ok(())
+}
+
+static ASSIGNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn failing_and_chained_listeners() -> Application {
+    common::configure_with(&[])
+        .with_services(|app| {
+            // A14: a host listener that fails after the commit.
+            app.events()
+                .listen(async |event: Event<TicketCreated>| -> laravel::Result<()> {
+                    if event.ticket.subject == "Fail after commit" {
+                        return Err(laravel::Error::msg("the CRM is down"));
+                    }
+                    Ok(())
+                });
+            // B7: an at-dispatch listener that runs another ticket action.
+            app.events()
+                .listen_at_dispatch(async |event: Event<TicketCreated>| -> laravel::Result<()> {
+                    if event.ticket.subject == "Chain" {
+                        assign_grace(event.ticket.clone()).await?;
+                    }
+                    Ok(())
+                });
+            app.events()
+                .listen(async |event: Event<TicketAssigned>| -> laravel::Result<()> {
+                    if let Ok(mut seen) = ASSIGNED.lock() {
+                        seen.push(event.ticket.reference.clone());
+                    }
+                    Ok(())
+                });
+        })
+        .create()
+}
+
+/// Assigns the ticket to Grace (boxed: the listener's future would otherwise name itself).
+fn assign_grace(ticket: Ticket) -> std::pin::Pin<Box<dyn Future<Output = laravel::Result<()>> + Send>> {
+    Box::pin(async move {
+        let grace = User::query()
+            .filter(User::name.eq(Some("Grace".to_owned())))
+            .first()
+            .await?;
+        if let Some(grace) = grace {
+            tickets().for_ticket(&ticket).as_system().assign(r(&grace)).await?;
+        }
+        Ok(())
+    })
+}
+
+// A14: a failing after-commit listener turned a committed ticket into an error, so a retry filed
+// a second one.
+#[laravel::test(app = failing_and_chained_listeners)]
+async fn a_failing_after_commit_listener_keeps_the_ticket(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let ada = common::user("Ada", false).await?;
+    let created = tickets()
+        .make()
+        .subject("Fail after commit")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await;
+    assert!(created.is_ok(), "{created:?}");
+    assert_eq!(Ticket::query().count().await?, 1);
+    Ok(())
+}
+
+// B7: events of an action run by an at-dispatch listener were staged after the outbox drained.
+#[laravel::test(app = failing_and_chained_listeners)]
+async fn events_of_a_chained_action_are_dispatched(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let ada = common::user("Ada", false).await?;
+    common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Chain")
+        .requester(r(&ada))
+        .as_system()
+        .create()
+        .await?;
+    let fresh = Ticket::query().find(ticket.id).await?.map(|ticket| ticket.assignee_id);
+    assert!(matches!(fresh, Some(Some(_))), "the listener did not assign");
+    let seen = ASSIGNED.lock().map_or_else(|_| Vec::new(), |seen| seen.clone());
+    assert!(seen.contains(&ticket.reference), "{seen:?}");
     Ok(())
 }

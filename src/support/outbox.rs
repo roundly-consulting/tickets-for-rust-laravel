@@ -17,8 +17,16 @@ type Dispatch = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = laravel::Result<
 
 #[derive(Default)]
 struct Outbox {
-    levels: Vec<Vec<Dispatch>>,
+    levels: Vec<Level>,
     committed: Vec<Dispatch>,
+}
+
+/// One open level: the events of its completed nested levels (which Laravel runs first), then
+/// its own.
+#[derive(Default)]
+struct Level {
+    nested: Vec<Dispatch>,
+    own: Vec<Dispatch>,
 }
 
 tokio::task_local! {
@@ -36,7 +44,7 @@ pub(crate) async fn record<E: Send + Sync + 'static>(event: E) -> laravel::Resul
         if let Some(level) = outbox.borrow_mut().levels.last_mut()
             && let Some(dispatch) = pending.take()
         {
-            level.push(dispatch);
+            level.own.push(dispatch);
         }
     });
     match pending {
@@ -45,8 +53,10 @@ pub(crate) async fn record<E: Send + Sync + 'static>(event: E) -> laravel::Resul
     }
 }
 
-/// Runs `work` as one level. A level that succeeds stages its events; the outermost level
-/// then dispatches everything staged, in order. A failed level drops its events.
+/// Runs `work` as one level. A level that succeeds hands its events to its parent level (so a
+/// parent that fails drops them too); the outermost level then dispatches everything staged, in
+/// order, until nothing is left: an at-dispatch listener that runs another ticket action stages
+/// that action's events, and they go out too. A failed level drops its events.
 pub(crate) async fn level<T, E, F>(work: F) -> Result<T, E>
 where
     F: Future<Output = Result<T, E>>,
@@ -62,10 +72,15 @@ where
         open();
         let result = work.await;
         close(result.is_ok());
-        let staged = OUTBOX.with(|outbox| std::mem::take(&mut outbox.borrow_mut().committed));
         if result.is_ok() {
-            for dispatch in staged {
-                Box::pin(dispatch()).await.map_err(E::from)?;
+            loop {
+                let staged = OUTBOX.with(|outbox| std::mem::take(&mut outbox.borrow_mut().committed));
+                if staged.is_empty() {
+                    break;
+                }
+                for dispatch in staged {
+                    Box::pin(dispatch()).await.map_err(E::from)?;
+                }
             }
         }
         result
@@ -74,7 +89,7 @@ where
 }
 
 fn open() {
-    let _ = OUTBOX.try_with(|outbox| outbox.borrow_mut().levels.push(Vec::new()));
+    let _ = OUTBOX.try_with(|outbox| outbox.borrow_mut().levels.push(Level::default()));
 }
 
 fn close(keep: bool) {
@@ -83,7 +98,11 @@ fn close(keep: bool) {
         if let Some(level) = outbox.levels.pop()
             && keep
         {
-            outbox.committed.extend(level);
+            let events = level.nested.into_iter().chain(level.own);
+            match outbox.levels.last_mut() {
+                Some(parent) => parent.nested.extend(events),
+                None => outbox.committed.extend(events),
+            }
         }
     });
 }

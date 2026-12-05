@@ -51,3 +51,7 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   unauthorized comment action `403 forbidden`. Lifecycle, comments, attributes and media errors
   PHP does not map keep their own status and message (a storage failure is a reported 500, no
   longer a 422 with the disk's details); `TicketsError::Attributes` and `::Media` are gone.
+- A failing after-commit listener no longer turns a committed write into an error (a retry
+  filed a second ticket): the failure is reported and the result returned.
+- Events of a ticket action that an at-dispatch listener runs are dispatched too, and a nested
+  level's events go with its parent, so a parent that fails drops them.

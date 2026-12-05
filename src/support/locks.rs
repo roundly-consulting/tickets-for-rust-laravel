@@ -3,6 +3,8 @@
 //!
 //! The lock order is: advisory row, then ticket rows (key order), then package rows.
 
+use std::sync::{Arc, Mutex};
+
 use laravel::db::{self, Values};
 use laravel::model::Model;
 
@@ -89,15 +91,38 @@ pub(crate) async fn tickets_in_order(ids: &[i64]) -> Result<Vec<Ticket>, Tickets
 /// Runs `work` in a transaction retried after a deadlock (3 attempts, the PHP
 /// `TicketTransaction`). Inside an open transaction it nests (a savepoint). Its events reach
 /// listeners in the PHP order ([`super::outbox`]).
+///
+/// When the data committed but an after-commit listener failed, the write stands: the failure is
+/// reported and the result returned, so a client never retries (and duplicates) a committed write.
 pub(crate) async fn transaction<T, F>(work: F) -> Result<T, TicketsError>
 where
     F: AsyncFnOnce() -> Result<T, TicketsError> + Clone,
+    T: Send + 'static,
 {
-    db::transaction_with_attempts(3, async move |_tx| {
-        Box::pin(super::outbox::level(work()))
+    let slot: Arc<Mutex<Option<T>>> = Arc::default();
+    let kept = Arc::clone(&slot);
+    let outcome = db::transaction_with_attempts(3, async move |_tx| {
+        let value = Box::pin(super::outbox::level(work()))
             .await
-            .map_err(laravel::Error::from)
+            .map_err(laravel::Error::from)?;
+        if let Ok(mut slot) = kept.lock() {
+            *slot = Some(value);
+        }
+        Ok(())
     })
-    .await
-    .map_err(TicketsError::lift)
+    .await;
+    let committed = || slot.lock().ok().and_then(|mut slot| slot.take());
+    match outcome {
+        Ok(()) => committed().ok_or_else(vanished),
+        Err(error) if error.is::<db::AfterCommitError>() => {
+            let value = committed().ok_or_else(vanished)?;
+            laravel::report(error);
+            Ok(value)
+        }
+        Err(error) => Err(TicketsError::lift(error)),
+    }
+}
+
+fn vanished() -> TicketsError {
+    TicketsError::Framework(laravel::Error::msg("The transaction's result vanished."))
 }
