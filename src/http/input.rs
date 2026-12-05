@@ -2,6 +2,8 @@
 //! English messages (or the application's `validation.<rule>` lines), names from
 //! `tickets::validation.attributes`.
 
+use std::collections::{HashMap, HashSet};
+
 use indexmap::IndexMap;
 use laravel::http::Request;
 
@@ -10,9 +12,6 @@ use serde_json::{Map, Value};
 
 use crate::data::Text;
 use crate::error::{FieldErrors, TicketsError, message as package_message};
-
-/// How many query parameters a request may send (PHP's `max_input_vars`).
-const MAX_QUERY_VARS: usize = 1000;
 
 /// The rules that apply to a missing value too.
 const IMPLICIT: [&str; 6] = [
@@ -28,6 +27,7 @@ const IMPLICIT: [&str; 6] = [
 pub(crate) struct Input {
     values: Map<String, Value>,
     errors: FieldErrors,
+    duplicates: HashMap<String, HashSet<String>>,
 }
 
 fn attribute(field: &str) -> String {
@@ -120,62 +120,10 @@ fn normalize(value: Value) -> Value {
     }
 }
 
-/// The query string as PHP reads it: `a[b]=c` and `a[]=c` nest.
+/// The query string as PHP reads it: `a[b]=c` and `a[]=c` nest, at most 1000 parameters and
+/// 64 levels deep (query-builder's bounded `parse_str`, so no key can overflow the stack).
 pub(crate) fn query_values(raw: &str) -> Map<String, Value> {
-    let mut values = Map::new();
-    for (key, value) in form_urlencoded::parse(raw.as_bytes()).take(MAX_QUERY_VARS) {
-        let (name, rest) = match key.find('[') {
-            Some(at) => (key[..at].to_owned(), key[at..].to_owned()),
-            None => (key.into_owned(), String::new()),
-        };
-        if name.is_empty() {
-            continue;
-        }
-        let parts: Vec<String> = rest
-            .split('[')
-            .skip(1)
-            .map(|part| part.trim_end_matches(']').to_owned())
-            .collect();
-        insert(&mut values, &name, &parts, Value::String(value.into_owned()));
-    }
-    match listify(Value::Object(values)) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
-}
-
-fn insert(map: &mut Map<String, Value>, name: &str, parts: &[String], value: Value) {
-    let Some((next, rest)) = parts.split_first() else {
-        map.insert(name.to_owned(), value);
-        return;
-    };
-    let entry = map.entry(name.to_owned()).or_insert_with(|| Value::Object(Map::new()));
-    if !entry.is_object() {
-        *entry = Value::Object(Map::new());
-    }
-    if let Value::Object(child) = entry {
-        let key = if next.is_empty() {
-            child.len().to_string()
-        } else {
-            next.clone()
-        };
-        insert(child, &key, rest, value);
-    }
-}
-
-/// A `{"0": a, "1": b}` map from the query string as the list PHP sees.
-fn listify(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let sequential = !map.is_empty() && map.keys().enumerate().all(|(index, key)| key == &index.to_string());
-            if sequential {
-                Value::Array(map.into_iter().map(|(_, value)| listify(value)).collect())
-            } else {
-                Value::Object(map.into_iter().map(|(key, value)| (key, listify(value))).collect())
-            }
-        }
-        other => other,
-    }
+    query_builder_for_rust_laravel::query_string::parse(raw)
 }
 
 /// A value as Laravel's `integer` rule (`FILTER_VALIDATE_INT`) reads it.
@@ -297,6 +245,7 @@ impl Input {
         Self {
             values,
             errors: FieldErrors::new(),
+            duplicates: HashMap::new(),
         }
     }
 
@@ -304,11 +253,36 @@ impl Input {
         self.errors.entry(key.to_owned()).or_default().push(text);
     }
 
-    /// Checks `pattern` (a key, `*` allowed) against Laravel `rules`.
+    /// Checks `pattern` (a key, `*` allowed) against Laravel `rules`. The item rules of a list
+    /// that already failed (its `max`, say) are skipped: the list's own error answers, and the
+    /// work stays bounded by the list's limit, not by the body size.
     pub(crate) fn rules(&mut self, pattern: &str, rules: &[&str]) {
+        if let Some((list, _)) = pattern.split_once(".*")
+            && self.errors.contains_key(list)
+        {
+            return;
+        }
         for key in expand(&self.values, pattern) {
             self.check(&key, rules);
         }
+    }
+
+    /// The values that occur more than once in the list at `parent`, counted once per list.
+    fn duplicates(&mut self, parent: &str) -> &HashSet<String> {
+        if !self.duplicates.contains_key(parent) {
+            let mut seen = HashSet::new();
+            let mut twice = HashSet::new();
+            if let Some(Value::Array(items)) = lookup(&self.values, parent) {
+                for item in items {
+                    let item = item.to_string();
+                    if !seen.insert(item.clone()) {
+                        twice.insert(item);
+                    }
+                }
+            }
+            self.duplicates.insert(parent.to_owned(), twice);
+        }
+        self.duplicates.entry(parent.to_owned()).or_default()
     }
 
     // One arm per Laravel rule this package's requests use.
@@ -412,11 +386,8 @@ impl Input {
                 }
                 "distinct" => {
                     let (parent, _) = key.rsplit_once('.').unwrap_or((key, ""));
-                    let siblings = match lookup(&self.values, parent) {
-                        Some(Value::Array(items)) => items.iter().filter(|item| **item == current).count(),
-                        _ => 1,
-                    };
-                    (siblings > 1).then(|| message("distinct", key, &[]))
+                    let repeated = self.duplicates(parent).contains(&current.to_string());
+                    repeated.then(|| message("distinct", key, &[]))
                 }
                 "key" => {
                     let valid = current.is_i64()
@@ -563,6 +534,15 @@ mod tests {
             Value::Object(values),
             json!({"filter": {"status": "open"}, "tags": ["a", "b"], "page": "2"})
         );
+    }
+
+    #[test]
+    fn a_deeply_nested_query_neither_overflows_nor_survives() {
+        let values = std::thread::Builder::new()
+            .stack_size(256 << 10)
+            .spawn(|| query_values(&format!("a{}=1&b=2", "[x]".repeat(100_000))))
+            .map(|thread| thread.join().map(Value::Object));
+        assert!(matches!(values, Ok(Ok(ref values)) if *values == json!({"b": "2"})));
     }
 
     #[test]

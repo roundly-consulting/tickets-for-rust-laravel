@@ -22,3 +22,9 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   assignees and projects.
 - JSON resources without class names, the index filters and sorts, and the opt-in JSON API with
   guest links (`TicketsServiceProvider::api::<User>()`, `TICKETS_ROUTES=on`).
+
+### Fixed
+
+- A query key nested past 64 levels is dropped (query-builder's bounded parser) instead of
+  overflowing the worker's stack and aborting the process.
+- A list that fails its `max` skips its item rules, and `distinct` runs in one pass.
