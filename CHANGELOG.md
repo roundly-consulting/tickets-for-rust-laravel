@@ -74,3 +74,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - A map key holding a dot (`options: {"1.5": …}`) is checked as one key, not a path.
 - `messages_count` is counted in the database (as PHP's `withCount`); listing tickets no longer
   loads every comment body.
+- A tag looked up by name compares the slug cut as the stored one (80 characters), so a long
+  transliterated name finds its tag instead of making `-2`, `-3` copies.

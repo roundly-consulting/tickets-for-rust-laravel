@@ -791,3 +791,24 @@ async fn the_list_counts_messages_without_loading_them(app: Application) -> lara
     assert!(loads.is_empty(), "{loads:#?}");
     Ok(())
 }
+
+// B22: the lookup compared the full slug, the stored one is cut at 80, so a long name made a
+// new `-2` tag on every attach.
+#[laravel::test(app = create)]
+async fn a_long_tag_name_finds_its_tag_again(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let ada = common::user("Ada", false).await?;
+    let name = "щ".repeat(64);
+    for subject in ["First", "Second"] {
+        tickets()
+            .make()
+            .subject(subject)
+            .requester(r(&ada))
+            .tags([name.clone()])
+            .as_system()
+            .create()
+            .await?;
+    }
+    assert_eq!(tickets_for_rust_laravel::TicketTag::query().count().await?, 1);
+    Ok(())
+}

@@ -61,7 +61,7 @@ impl Sluggable for TicketTag {
     fn slug_options() -> SlugOptions<Self> {
         SlugOptions::new([SlugDefinition::new(Self::slug)
             .from(Self::name)
-            .max_length(80)
+            .max_length(crate::support::tags::SLUG_LENGTH)
             .unique_within(Self::project_type)
             .unique_within(Self::project_id)
             .regenerate_on_update()

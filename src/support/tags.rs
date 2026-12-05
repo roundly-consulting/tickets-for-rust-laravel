@@ -36,12 +36,24 @@ pub(crate) fn color(color: Option<&str>) -> Result<Option<String>, TicketsError>
     Ok(Some(color.to_lowercase()))
 }
 
-/// The slug of a name, as the sluggable package makes it.
+/// The longest stored tag slug (the model's slug definition).
+pub(crate) const SLUG_LENGTH: usize = 80;
+
+/// The slug a tag of this name has: as the sluggable package makes it, cut where the stored slug
+/// is cut, so a name that transliterates long (64 × `щ`) still finds its tag.
 pub(crate) fn slug(name: &str) -> String {
     use sluggable_for_rust_laravel::SluggableApi;
-    sluggable_for_rust_laravel::SluggableManager
+    let slug = sluggable_for_rust_laravel::SluggableManager
         .slugify(name, None, None)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let separator = if laravel::context::Context::current().is_some() {
+        laravel::config()
+            .get::<sluggable_for_rust_laravel::SluggableConfig>()
+            .map_or_else(|| "-".to_owned(), |config| config.separator.clone())
+    } else {
+        "-".to_owned()
+    };
+    sluggable_for_rust_laravel::truncate(&slug, SLUG_LENGTH, &separator)
 }
 
 /// The condition keeping tags of the scope (`None`: global tags).
