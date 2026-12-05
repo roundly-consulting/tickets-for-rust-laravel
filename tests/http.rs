@@ -1,9 +1,12 @@
 //! The JSON API (the PHP twin's `tests/Http`): tickets, the conversation, assignment, watchers,
 //! tags, links, merge, fields, admin lists, bulk, guests, errors and no class names.
 
+#![allow(clippy::too_many_lines)]
+
 mod common;
 
 use laravel::testing::prelude::*;
+use media_library_for_rust_laravel::data::AddMedia;
 use serde_json::{Value, json};
 use tickets_for_rust_laravel::data::GuestData;
 use tickets_for_rust_laravel::tickets;
@@ -43,6 +46,7 @@ fn no_class_names(body: &Value) {
 
 #[laravel::test(app = create)]
 async fn tickets_are_opened_shown_updated_and_listed(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     let ada = common::user("Ada", false).await?;
     let grace = common::user("Grace", true).await?;
 
@@ -413,6 +417,7 @@ async fn agents_work_the_ticket(app: Application) -> laravel::Result<()> {
 
 #[laravel::test(app = create)]
 async fn bulk_reports_each_ticket(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     let ada = common::user("Ada", false).await?;
     let grace = common::user("Grace", true).await?;
     let ticket = tickets()
@@ -637,6 +642,7 @@ async fn admins_manage_categories_fields_and_tags(app: Application) -> laravel::
 
 #[laravel::test(app = create)]
 async fn guests_follow_their_signed_link(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     let grace = common::user("Grace", true).await?;
     let ticket = tickets()
         .make()
@@ -645,6 +651,7 @@ async fn guests_follow_their_signed_link(app: Application) -> laravel::Result<()
             ("name", json!("Gus")),
             ("email", json!("gus@example.test")),
         ]))
+        .attach([AddMedia::from_bytes(b"screenshot".to_vec(), "screen.txt")])
         .as_system()
         .create()
         .await?;
@@ -662,6 +669,48 @@ async fn guests_follow_their_signed_link(app: Application) -> laravel::Result<()
     assert_eq!(status, 201, "{body}");
     assert_eq!(body["messages"].as_array().map(Vec::len), Some(1));
 
+    // The signed download and a signed transition.
+    let local = |url: &str| url[url.find("/api").unwrap_or_default()..].to_owned();
+    let downloads = body["links"]["attachments"].as_object().cloned().unwrap_or_default();
+    assert_eq!(downloads.len(), 1, "{body}");
+    let download = local(downloads.values().next().and_then(Value::as_str).unwrap_or_default());
+    let response = app.get(&download).await;
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.text(), "screenshot");
+    let tampered = download.replacen("/attachments/", "/attachments/0", 1);
+    assert_eq!(app.get(&tampered).await.status().as_u16(), 403);
+    let unknown = format!(
+        "/api/tickets/guest/{}/attachments/00000000-0000-0000-0000-000000000000?{}",
+        ticket.reference,
+        download.split_once('?').map_or("", |(_, query)| query)
+    );
+    assert_eq!(app.get(&unknown).await.status().as_u16(), 403);
+    tickets()
+        .for_ticket(&ticket)
+        .by(Some(r(&grace)))
+        .resolve(Some("Password reset.".into()))
+        .await?;
+    let (status, body) = call(&app, None, "GET", path, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    let transitions = body["links"]["transitions"].as_object().cloned().unwrap_or_default();
+    let reopen = local(transitions.get("reopen").and_then(Value::as_str).unwrap_or_default());
+    assert!(reopen.contains("/transitions/reopen?"), "{body}");
+    let (status, body) = call(&app, None, "POST", &reopen, json!({"reason": "Still locked out."})).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["data"]["status"]["value"], "open", "{body}");
+    let (status, body) = call(
+        &app,
+        None,
+        "POST",
+        &format!(
+            "/api/tickets/guest/{}/transitions/close?guest=1&v=1&expires=1&signature=x",
+            ticket.reference
+        ),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 403, "{body}");
+
     let (status, body) = call(
         &app,
         None,
@@ -676,5 +725,131 @@ async fn guests_follow_their_signed_link(app: Application) -> laravel::Result<()
     handle.revoke_guest_access().await?;
     let (status, _) = call(&app, None, "GET", path, Value::Null).await;
     assert_eq!(status, 403);
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn attachments_and_activity_go_through_the_api(app: Application) -> laravel::Result<()> {
+    use laravel::http::client::Attachment;
+    laravel::storage::fake("local")?;
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Screenshots")
+        .requester(r(&ada))
+        .by(Some(r(&grace)))
+        .create()
+        .await?;
+    let base = format!("/api/tickets/{}", ticket.reference);
+
+    let response = app
+        .post(format!("{base}/attachments"))
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(b"first".to_vec(), "first.txt"))
+        .acting_as(&grace)
+        .await;
+    assert_eq!(response.status().as_u16(), 201, "{}", response.text());
+    let stored: Value = serde_json::from_str(&response.text()).unwrap_or(Value::Null);
+    no_class_names(&stored);
+    let uuid = stored["data"]["uuid"]
+        .as_str()
+        .or_else(|| stored["data"]["id"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(!uuid.is_empty(), "{stored}");
+
+    let empty = app
+        .post(format!("{base}/attachments"))
+        .header("accept", "application/json")
+        .form([("note", "no file")])
+        .acting_as(&grace)
+        .await;
+    assert_eq!(empty.status().as_u16(), 422, "{}", empty.text());
+
+    let (status, body) = call(&app, Some(&ada), "GET", &format!("{base}/attachments"), Value::Null).await;
+    assert_eq!(
+        (status, body["data"].as_array().map(Vec::len)),
+        (200, Some(1)),
+        "{body}"
+    );
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "GET",
+        &format!("{base}/attachments/{uuid}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let (status, _) = call(
+        &app,
+        Some(&grace),
+        "GET",
+        &format!("{base}/attachments/00000000-0000-0000-0000-000000000000"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, body) = call(&app, Some(&ada), "GET", &format!("{base}/activity"), Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    assert_ne!(
+        body["data"].as_array().cloned().unwrap_or_default(),
+        [] as [serde_json::Value; 0]
+    );
+    no_class_names(&body);
+    let (status, body) = call(&app, Some(&grace), "GET", &format!("{base}/activity"), Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, _) = call(
+        &app,
+        Some(&ada),
+        "DELETE",
+        &format!("{base}/attachments/{uuid}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 403);
+    let (status, _) = call(
+        &app,
+        Some(&grace),
+        "DELETE",
+        &format!("{base}/attachments/{uuid}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 204, "requester refused, agent allowed");
+    let (status, body) = call(&app, Some(&ada), "GET", &format!("{base}/attachments"), Value::Null).await;
+    assert_eq!(
+        (status, body["data"].as_array().map(Vec::len)),
+        (200, Some(0)),
+        "{body}"
+    );
+
+    // Several files on a reply; too many are refused.
+    let mut reply = app
+        .post(format!("{base}/replies"))
+        .header("accept", "application/json")
+        .form([("body", "Here are the logs.")])
+        .acting_as(&grace);
+    for index in 0..2 {
+        reply = reply.attach(
+            "attachments[]",
+            Attachment::from_data(format!("log {index}").into_bytes(), format!("log{index}.txt")),
+        );
+    }
+    let reply = reply.await;
+    assert_eq!(reply.status().as_u16(), 201, "{}", reply.text());
+    let mut flood = app
+        .post(format!("{base}/replies"))
+        .header("accept", "application/json")
+        .form([("body", "Too many.")])
+        .acting_as(&grace);
+    for index in 0..11 {
+        flood = flood.attach(
+            "attachments[]",
+            Attachment::from_data(b"x".to_vec(), format!("f{index}.txt")),
+        );
+    }
+    assert_eq!(flood.await.status().as_u16(), 422);
     Ok(())
 }

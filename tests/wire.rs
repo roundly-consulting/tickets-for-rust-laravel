@@ -271,6 +271,7 @@ fn date(at: Option<Timestamp>) -> Value {
 
 #[laravel::test(app = create)]
 async fn the_wire_matches_the_php_twin(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     // The golden is the PHP twin's SQLite run (ids and key order); other legs check behaviour.
     if !common::on_sqlite() {
         return Ok(());

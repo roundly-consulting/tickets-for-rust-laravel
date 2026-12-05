@@ -23,9 +23,70 @@ use tickets_for_rust_laravel::{
 
 use common::r;
 
+// Every ticket event, read through the `TicketEvent` trait: (event, actor named).
+static SEEN: std::sync::LazyLock<std::sync::Mutex<Vec<(&'static str, bool)>>> =
+    std::sync::LazyLock::new(std::sync::Mutex::default);
+
+macro_rules! through_the_trait {
+    ($app:ident, $($name:ident),* $(,)?) => {
+        $(
+            $app.events().listen(async |event: laravel::event::Event<tickets_for_rust_laravel::events::$name>| -> laravel::Result<()> {
+                assert!(!TicketEvent::ticket(&*event).reference.is_empty());
+                let actor = TicketEvent::actor(&*event).is_some();
+                SEEN.lock().unwrap().push((stringify!($name), actor));
+                Ok(())
+            });
+        )*
+    };
+}
+
+fn listening() -> Application {
+    common::configure_with(&[])
+        .with_services(|app| {
+            through_the_trait!(
+                app,
+                GuestAccessRevoked,
+                TicketAssigned,
+                TicketAttachmentAdded,
+                TicketAttachmentRemoved,
+                TicketCategoryChanged,
+                TicketClosed,
+                TicketCommentDeleted,
+                TicketCommentUpdated,
+                TicketCreated,
+                TicketDeleted,
+                TicketDueDateChanged,
+                TicketDueSoon,
+                TicketFieldsChanged,
+                TicketFirstResponded,
+                TicketLinked,
+                TicketMentioned,
+                TicketMerged,
+                TicketNoteAdded,
+                TicketOverdue,
+                TicketPriorityChanged,
+                TicketReopened,
+                TicketReplied,
+                TicketRequesterChanged,
+                TicketResolved,
+                TicketRestored,
+                TicketStatusChanged,
+                TicketTagged,
+                TicketUnassigned,
+                TicketUnlinked,
+                TicketUntagged,
+                TicketUpdated,
+                TicketWatcherAdded,
+                TicketWatcherRemoved,
+            );
+        })
+        .create()
+}
+
 // One walk through every manager operation and its fake assertion.
-#[laravel::test(app = common::create)]
+#[laravel::test(app = listening)]
 async fn every_operation_runs_and_is_recorded(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     Box::pin(walk(&app)).await
 }
 
@@ -61,7 +122,14 @@ async fn walk(app: &Application) -> laravel::Result<()> {
     };
     let (hardware, printers) = Box::pin(catalog(&w)).await?;
     Box::pin(lifecycle(&w, hardware, printers)).await?;
-    Box::pin(guests_and_projects(app, &w)).await
+    Box::pin(guests_and_projects(app, &w)).await?;
+    let seen = SEEN.lock().unwrap().clone();
+    assert!(seen.len() > 40, "{seen:?}");
+    assert!(
+        seen.iter()
+            .any(|(name, actor)| *name == "TicketAttachmentAdded" && *actor)
+    );
+    Ok(())
 }
 
 // Categories, fields and tags.
@@ -412,6 +480,7 @@ async fn guests_and_projects(app: &Application, w: &World) -> laravel::Result<()
 
 #[laravel::test(app = common::create)]
 async fn events_name_their_ticket_and_actor(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     let _ = &app;
     let ada = common::user("Ada", false).await?;
     let ticket = tickets()
@@ -432,6 +501,7 @@ async fn events_name_their_ticket_and_actor(app: Application) -> laravel::Result
 
 #[laravel::test(app = common::create)]
 async fn the_console_commands_run(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
     let ada = common::user("Ada", false).await?;
     tickets()
         .make()

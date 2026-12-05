@@ -169,3 +169,118 @@ async fn a_rule_outside_the_allowed_list_is_refused(app: Application) -> laravel
     assert!(unknown.is_none());
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_field_in_use_keeps_its_type_encryption_and_used_options(app: Application) -> laravel::Result<()> {
+    use tickets_for_rust_laravel::data::UpdateField;
+    let _ = &app;
+    let ada = common::user("Ada", true).await?;
+    let color = tickets()
+        .fields()
+        .make("color", FieldType::Select)
+        .options([("red", "Red"), ("blue", "Blue"), ("green", "Green")])
+        .define()
+        .await?;
+    let sizes = tickets()
+        .fields()
+        .make("sizes", FieldType::Multiselect)
+        .options([("s", "S"), ("m", "M")])
+        .define()
+        .await?;
+    let note = tickets().fields().make("note", FieldType::Text).define().await?;
+    let spare = tickets().fields().make("spare", FieldType::Text).define().await?;
+    tickets()
+        .make()
+        .subject("Used")
+        .requester(r(&ada))
+        .fields([("color", json!("red")), ("sizes", json!(["s"])), ("note", json!("x"))])
+        .as_system()
+        .create()
+        .await?;
+
+    let update = |change: fn(&mut UpdateField)| {
+        let mut data = UpdateField::default();
+        change(&mut data);
+        data
+    };
+    let locked = |result: Result<_, TicketsError>| match result {
+        Err(TicketsError::FieldLocked { kind, options, .. }) => format!("{kind}:{}", options.join(",")),
+        other => format!("{other:?}"),
+    };
+    assert_eq!(
+        locked(
+            tickets()
+                .fields()
+                .update(&note, update(|d| d.kind = Some(FieldType::Number)))
+                .await
+        ),
+        "type:"
+    );
+    assert_eq!(
+        locked(
+            tickets()
+                .fields()
+                .update(&note, update(|d| d.encrypted = Some(true)))
+                .await
+        ),
+        "encryption:"
+    );
+    assert_eq!(
+        locked(
+            tickets()
+                .fields()
+                .update(
+                    &color,
+                    update(|d| d.options = Some(vec![("blue".into(), "Blue".into())]))
+                )
+                .await
+        ),
+        "options:red"
+    );
+    assert_eq!(
+        locked(
+            tickets()
+                .fields()
+                .update(&sizes, update(|d| d.options = Some(vec![("s".into(), "S".into())])))
+                .await
+        ),
+        "options:m"
+    );
+    // Dropping an unused option, and every other setting, is fine.
+    let color = tickets()
+        .fields()
+        .update(
+            &color,
+            update(|d| {
+                d.options = Some(vec![("red".into(), "Red".into()), ("blue".into(), "Blue".into())]);
+                d.label = Some("Colour".into());
+                d.help = Some(Some("Pick one".into()));
+                d.rules = Some(Vec::new());
+                d.required = Some(true);
+                d.default = Some(Some(json!("red")));
+                d.requester_visible = Some(false);
+                d.requester_editable = Some(true);
+                d.position = Some(3);
+                d.active = Some(true);
+            }),
+        )
+        .await?;
+    assert_eq!(color.option_list().len(), 2);
+    assert!(color.required && !color.requester_visible && color.position == 3);
+    // An unused field changes type and encryption freely.
+    let spare = tickets()
+        .fields()
+        .update(
+            &spare,
+            update(|d| {
+                d.kind = Some(FieldType::Select);
+                d.options = Some(vec![("a".into(), "A".into())]);
+                d.encrypted = Some(true);
+                d.rules = Some(vec!["max:3".into()]);
+            }),
+        )
+        .await?;
+    assert_eq!(spare.kind, FieldType::Select);
+    assert!(spare.encrypted);
+    Ok(())
+}
