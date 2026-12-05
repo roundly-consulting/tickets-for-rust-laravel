@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::enums::{ActivityType, ActivityVisibility};
 
 /// One entry of a ticket's append-only activity timeline. The package never updates or deletes
-/// an entry; [`TicketActivity::guard`] refuses a host's attempt (`activity.append_only`).
+/// an entry; its `updating` and `deleting` hooks refuse a host's attempt (`activity.append_only`).
 #[model(hooks)]
 pub struct TicketActivity {
     /// The key.
