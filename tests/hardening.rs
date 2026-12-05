@@ -238,7 +238,10 @@ async fn deleting_a_tag_on_many_tickets_binds_no_id_list(app: Application) -> la
             project: None,
         })
         .await?;
-    let pivot: Vec<laravel::db::Values> = (1..=33_000_i64)
+    // The rows' own keys: an id sequence that isn't reset between tests starts past 1.
+    let ids: Vec<i64> = laravel::db::table("tickets").pluck("id").await?;
+    let pivot: Vec<laravel::db::Values> = ids
+        .into_iter()
         .map(|id| {
             laravel::db::Values::new()
                 .set("ticket_id", id)
