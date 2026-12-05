@@ -10,10 +10,10 @@ use laravel::testing::prelude::*;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use query_builder_for_rust_laravel::{QueryBuilderConfig, UnknownParameterMode};
 use serde_json::{Value, json};
-use tickets_for_rust_laravel::data::TagData;
+use tickets_for_rust_laravel::data::{CategoryData, TagData};
 use tickets_for_rust_laravel::index;
 use tickets_for_rust_laravel::resources::Viewer;
-use tickets_for_rust_laravel::{AgentScope, Ticket, tickets};
+use tickets_for_rust_laravel::{AgentScope, Ticket, TicketsConfig, TicketsError, tickets};
 
 use common::{User, r};
 
@@ -243,5 +243,42 @@ async fn deleting_a_tag_on_many_tickets_binds_no_id_list(app: Application) -> la
         laravel::db::table("ticket_tag").insert(chunk.to_vec()).await?;
     }
     tickets().tags().delete(&tag).await?;
+    Ok(())
+}
+
+// A5/B5/B6: a duration past jiff's span range panicked; past the calendar it fell back to "now".
+#[laravel::test(app = common::create)]
+async fn out_of_range_durations_are_refused(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    for due_in in ["P20000Y", "PT999999999999H", "P9000Y"] {
+        let refused = tickets()
+            .categories()
+            .create(CategoryData {
+                default_due_in: Some(due_in.to_owned()),
+                ..CategoryData::new("Hardware")
+            })
+            .await;
+        assert!(
+            matches!(
+                &refused,
+                Err(TicketsError::InvalidCategory {
+                    key_message: "category.invalid_due_in",
+                    ..
+                })
+            ),
+            "{due_in}: {refused:?}"
+        );
+    }
+    let mut config = TicketsConfig::current();
+    config.guest_link_ttl = "P20000Y".to_owned();
+    assert!(config.validate().is_err());
+    config.guest_link_ttl = "P9000Y".to_owned();
+    assert!(config.validate().is_err());
+    let mut config = TicketsConfig::current();
+    config.attachments_max_kb = i64::MAX.to_string();
+    assert!(config.validate().is_err());
+    let mut config = TicketsConfig::current();
+    config.app_timezone = "Mars/Olympus".to_owned();
+    assert!(config.validate().is_err());
     Ok(())
 }

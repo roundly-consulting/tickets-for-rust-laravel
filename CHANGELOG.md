@@ -32,3 +32,9 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   scoped to the viewer and hides trashed tickets.
 - A restricted agent's default sort and deleting a tag join a subquery instead of binding every
   ticket id, which a large scope pushed past the driver's bind limit.
+- Durations: a part too large for a calendar span (`P20000Y`) is refused instead of panicking, a
+  category `default_due_in` or `TICKETS_GUEST_LINK_TTL` whose date the calendar can't hold is
+  refused, and `Duration::after` answers `None` past the calendar instead of "now".
+  `TICKETS_ATTACHMENTS_MAX_KB` is capped so the byte limit can't overflow.
+- Durations add as Carbon does in the application's zone (`APP_TIMEZONE`, default UTC): Jan 31 +
+  `P1M` is Mar 3, and a calendar day across a DST change is 23 or 25 hours.

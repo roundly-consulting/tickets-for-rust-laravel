@@ -257,9 +257,8 @@ pub(crate) fn attachment_url(ticket: &Ticket, viewer: &Viewer, uuid: &str) -> la
         .as_ref()
         .map_or(ticket.guest_access_version, |(_, version)| *version);
     let expires = TicketsConfig::current()
-        .link_ttl()
-        .map_err(|error| laravel::Error::msg(error.to_string()))?
-        .after(crate::support::dates::now());
+        .link_expiry(crate::support::dates::now())
+        .map_err(|error| laravel::Error::msg(error.to_string()))?;
     laravel::url::temporary_signed_route(
         attachment,
         expires,

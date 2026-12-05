@@ -269,6 +269,11 @@ pub struct TicketsConfig {
     #[env("TICKETS_DUE_SKIP_CATEGORIES", separator = ",", default = Vec::new())]
     pub due_skip_categories: Vec<String>,
 
+    /// The application's zone durations are added in (`APP_TIMEZONE`, the PHP `app.timezone`):
+    /// Laravel Rust keeps none. A calendar day is 23 or 25 hours across a DST change there.
+    #[env("APP_TIMEZONE", default = "UTC")]
+    pub app_timezone: String,
+
     /// Serve the guest endpoints and accept guest requesters (`TICKETS_GUESTS`).
     #[env("TICKETS_GUESTS", default = "on")]
     pub guests: Flag,
@@ -552,6 +557,7 @@ impl TicketsConfig {
                 ));
             }
         }
+        self.app_zone_checked()?;
         self.auto_close()?;
         self.prefix()?;
         self.channel_list()?;
@@ -580,6 +586,26 @@ impl TicketsConfig {
             }
         }
         Ok(())
+    }
+
+    /// The application's zone (`APP_TIMEZONE`); UTC when it names no zone (boot refuses that).
+    #[must_use]
+    pub fn app_zone(&self) -> laravel::time::tz::TimeZone {
+        self.app_zone_checked().unwrap_or(laravel::time::tz::TimeZone::UTC)
+    }
+
+    fn app_zone_checked(&self) -> Result<laravel::time::tz::TimeZone, ConfigError> {
+        let name = self.app_timezone.trim();
+        if name.is_empty() {
+            return Ok(laravel::time::tz::TimeZone::UTC);
+        }
+        laravel::time::tz::TimeZone::get(name).map_err(|_| {
+            invalid(
+                "app.timezone",
+                name,
+                "an IANA time zone such as UTC or Europe/Bratislava",
+            )
+        })
     }
 
     /// The auto-close delay; `None` is `off`.
@@ -719,13 +745,27 @@ impl TicketsConfig {
     ///
     /// A value that isn't a positive duration.
     pub fn link_ttl(&self) -> Result<Duration, ConfigError> {
-        Duration::parse(&self.guest_link_ttl).ok_or_else(|| {
-            invalid(
-                "guests.link_ttl",
-                &self.guest_link_ttl,
-                "an ISO-8601 duration such as P30D",
-            )
-        })
+        self.link_expiry(crate::support::dates::now())
+            .and_then(|_| Duration::parse(&self.guest_link_ttl).ok_or_else(|| self.link_ttl_invalid()))
+    }
+
+    /// When a guest link issued at `now` expires.
+    ///
+    /// # Errors
+    ///
+    /// A value that isn't a positive duration, or one whose expiry the calendar can't hold.
+    pub fn link_expiry(&self, now: laravel::time::Timestamp) -> Result<laravel::time::Timestamp, ConfigError> {
+        Duration::parse(&self.guest_link_ttl)
+            .and_then(|ttl| ttl.after_in(now, &self.app_zone()))
+            .ok_or_else(|| self.link_ttl_invalid())
+    }
+
+    fn link_ttl_invalid(&self) -> ConfigError {
+        invalid(
+            "guests.link_ttl",
+            &self.guest_link_ttl,
+            "an ISO-8601 duration such as P30D",
+        )
     }
 
     /// How deep the link cycle check goes.
@@ -803,7 +843,8 @@ impl TicketsConfig {
     ///
     /// A value below 1.
     pub fn max_kilobytes(&self) -> Result<u64, ConfigError> {
-        ranged("attachments.max_kb", &self.attachments_max_kb, 1, i64::MAX).map(|kb| u64::try_from(kb).unwrap_or(1))
+        ranged("attachments.max_kb", &self.attachments_max_kb, 1, i64::MAX / 1024)
+            .map(|kb| u64::try_from(kb).unwrap_or(1))
     }
 
     /// The route prefix, trimmed of slashes.

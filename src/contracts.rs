@@ -50,9 +50,10 @@ impl DueDateResolver for CategoryDueDateResolver {
             return Ok(None);
         };
         let offset = crate::support::tree::nearest(&category, |node| node.default_due_in.clone()).await?;
+        // A date past the calendar is no due date (PHP's lies thousands of years ahead).
         Ok(offset
             .and_then(|offset| Duration::parse(&offset))
-            .map(|interval| interval.after(crate::support::dates::now())))
+            .and_then(|interval| interval.after(crate::support::dates::now())))
     }
 }
 
@@ -153,7 +154,7 @@ impl GuestLinkGenerator for SignedRouteLinkGenerator {
                 ),
             ));
         }
-        let expires = config.link_ttl()?.after(crate::support::dates::now());
+        let expires = config.link_expiry(crate::support::dates::now())?;
         let parameters = vec![
             ("ticket".to_owned(), ticket.reference.clone()),
             ("guest".to_owned(), ref_key(recipient)),

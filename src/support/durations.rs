@@ -1,11 +1,15 @@
 //! ISO-8601 durations as the PHP twin reads them (`Durations::parse`): `P[nY][nM][nW][nD][T[nH][nM][nS]]`,
 //! whole numbers only, at least one part, positive. Total seconds follow Carbon's factors (a
 //! month is four weeks, a year twelve months); adding a duration to an instant is calendar
-//! arithmetic, as `CarbonImmutable::add()` is.
+//! arithmetic in the application's zone, as `CarbonImmutable::add()` is.
+//!
+//! Unlike PHP, a part too large for a calendar span (past about 20,000 years) is not a duration,
+//! and a sum past the calendar (year 9999) is `None`.
 
 use std::fmt::Write as _;
 
 use laravel::time::Timestamp;
+use laravel::time::tz::TimeZone;
 
 /// A parsed, positive ISO-8601 duration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -62,35 +66,76 @@ impl Duration {
                 }
             }
         }
-        (duration.total_seconds() > 0).then_some(duration)
+        (duration.fits() && duration.checked_seconds().is_some_and(|seconds| seconds > 0)).then_some(duration)
     }
 
-    /// The length in seconds with Carbon's factors (a month is 28 days, a year 336).
-    #[must_use]
-    pub const fn total_seconds(&self) -> i64 {
-        let days = self.years * 336 + self.months * 28 + self.weeks * 7 + self.days;
-        days * 86_400 + self.hours * 3_600 + self.minutes * 60 + self.seconds
+    /// Whether every part fits a calendar span (jiff's setters panic past it).
+    fn fits(&self) -> bool {
+        laravel::time::Span::new()
+            .try_years(self.years)
+            .and_then(|span| span.try_months(self.months))
+            .and_then(|span| span.try_weeks(self.weeks))
+            .and_then(|span| span.try_days(self.days))
+            .and_then(|span| span.try_hours(self.hours))
+            .and_then(|span| span.try_minutes(self.minutes))
+            .and_then(|span| span.try_seconds(self.seconds))
+            .is_ok()
     }
 
-    /// `at` plus this duration, in calendar arithmetic (UTC).
+    fn checked_seconds(&self) -> Option<i64> {
+        let days = self
+            .years
+            .checked_mul(336)?
+            .checked_add(self.months.checked_mul(28)?)?
+            .checked_add(self.weeks.checked_mul(7)?)?
+            .checked_add(self.days)?;
+        days.checked_mul(86_400)?
+            .checked_add(self.hours.checked_mul(3_600)?)?
+            .checked_add(self.minutes.checked_mul(60)?)?
+            .checked_add(self.seconds)
+    }
+
+    /// The length in seconds with Carbon's factors (a month is 28 days, a year 336), saturating.
     #[must_use]
-    pub fn after(&self, at: Timestamp) -> Timestamp {
-        use laravel::time::civil::DateTime;
-        let utc = laravel::time::tz::TimeZone::UTC;
-        let civil: DateTime = at.to_zoned_datetime(utc.clone()).datetime();
-        let span = laravel::time::Span::new()
-            .years(self.years)
-            .months(self.months)
-            .weeks(self.weeks)
-            .days(self.days)
-            .hours(self.hours)
-            .minutes(self.minutes)
-            .seconds(self.seconds);
-        civil
-            .checked_add(span)
-            .ok()
-            .and_then(|moved| moved.to_zoned_datetime(utc).ok())
-            .map_or(at, |zoned| zoned.timestamp())
+    pub fn total_seconds(&self) -> i64 {
+        self.checked_seconds().unwrap_or(i64::MAX)
+    }
+
+    /// `at` plus this duration in the application's zone (`APP_TIMEZONE`, the PHP `app.timezone`),
+    /// as Carbon adds it; `None` past the calendar.
+    #[must_use]
+    pub fn after(&self, at: Timestamp) -> Option<Timestamp> {
+        self.after_in(at, &crate::config::TicketsConfig::current().app_zone())
+    }
+
+    /// `at` plus this duration in `zone`, as `CarbonImmutable::add()` does: years and months
+    /// move the month and let a day past its end overflow into the next (Jan 31 + `P1M` is
+    /// Mar 3), weeks and days are calendar days (23 or 25 hours across a DST change), and the time
+    /// part is elapsed time. `None` past the calendar.
+    #[must_use]
+    pub fn after_in(&self, at: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+        use laravel::time::civil::Date;
+        let local = at.to_zoned_datetime(zone.clone()).datetime();
+        let months = i64::from(local.year())
+            .checked_mul(12)?
+            .checked_add(i64::from(local.month()) - 1)?
+            .checked_add(self.years.checked_mul(12)?)?
+            .checked_add(self.months)?;
+        let year = i16::try_from(months.div_euclid(12)).ok()?;
+        let month = i8::try_from(months.rem_euclid(12) + 1).ok()?;
+        let first = Date::new(year, month, 1).ok()?;
+        let days = i64::from(local.day()) - 1 + self.weeks.checked_mul(7)? + self.days;
+        let date = first
+            .checked_add(laravel::time::Span::new().try_days(days).ok()?)
+            .ok()?;
+        let moved = date.to_datetime(local.time()).to_zoned_datetime(zone.clone()).ok()?;
+        let clock = laravel::time::SignedDuration::from_secs(
+            self.hours
+                .checked_mul(3_600)?
+                .checked_add(self.minutes.checked_mul(60)?)?
+                .checked_add(self.seconds)?,
+        );
+        moved.timestamp().checked_add(clock).ok()
     }
 
     /// The duration as the ISO-8601 text it was parsed from (normalised).
@@ -155,5 +200,71 @@ mod tests {
             assert_eq!(Duration::parse(bad), None, "{bad}");
         }
         assert_eq!(Duration::parse("P1DT2H").map(|d| d.to_iso()), Some("P1DT2H".to_owned()));
+    }
+
+    fn at(text: &str) -> Timestamp {
+        text.parse().unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    // A5/B5: jiff's span setters panic out of range; such a duration is no duration.
+    #[test]
+    fn out_of_range_parts_are_refused() {
+        for huge in [
+            "P20000Y",
+            "PT999999999999H",
+            "P99999999D",
+            "P9999999999999999999Y",
+            "PT99999999999999999S",
+        ] {
+            assert_eq!(Duration::parse(huge), None, "{huge}");
+        }
+    }
+
+    // B6: past the calendar the sum is `None`, never "now".
+    #[test]
+    fn a_sum_past_the_calendar_is_none() {
+        let now = at("2026-12-05T10:00:00Z");
+        assert_eq!(
+            Duration::parse("P9000Y").and_then(|d| d.after_in(now, &TimeZone::UTC)),
+            None
+        );
+        assert!(
+            Duration::parse("P900Y")
+                .and_then(|d| d.after_in(now, &TimeZone::UTC))
+                .is_some()
+        );
+    }
+
+    // A27: Carbon's `add()`: months overflow into the next month, days are calendar days in the
+    // application's zone, the time part is elapsed time.
+    #[test]
+    fn adds_as_carbon_does() {
+        let add = |iso: &str, from: &str, zone: &str| {
+            let zone = TimeZone::get(zone).unwrap_or_else(|error| panic!("{error}"));
+            Duration::parse(iso)
+                .and_then(|d| d.after_in(at(from), &zone))
+                .map(|moved| moved.to_string())
+        };
+        assert_eq!(
+            add("P1M", "2026-01-31T09:00:00Z", "UTC").as_deref(),
+            Some("2026-03-03T09:00:00Z")
+        );
+        assert_eq!(
+            add("P1Y", "2024-02-29T09:00:00Z", "UTC").as_deref(),
+            Some("2025-03-01T09:00:00Z")
+        );
+        // Bratislava springs forward on 2026-03-29: one calendar day is 23 hours there.
+        assert_eq!(
+            add("P1D", "2026-03-28T11:00:00Z", "Europe/Bratislava").as_deref(),
+            Some("2026-03-29T10:00:00Z")
+        );
+        assert_eq!(
+            add("PT24H", "2026-03-28T11:00:00Z", "Europe/Bratislava").as_deref(),
+            Some("2026-03-29T11:00:00Z")
+        );
+        assert_eq!(
+            add("P1W2DT3H", "2026-01-01T00:00:00Z", "UTC").as_deref(),
+            Some("2026-01-10T03:00:00Z")
+        );
     }
 }

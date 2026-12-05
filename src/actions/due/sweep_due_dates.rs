@@ -46,7 +46,10 @@ impl SweepDueDates {
         let now = dates::now();
         let overdue = Box::pin(sweep(Flag::Overdue, now, None)).await?;
         let due_soon = match TicketsConfig::current().due_soon()? {
-            Some(window) => Box::pin(sweep(Flag::DueSoon, now, Some(window.after(now)))).await?,
+            Some(window) => {
+                let until = window.after(now).unwrap_or(laravel::time::Timestamp::MAX);
+                Box::pin(sweep(Flag::DueSoon, now, Some(until))).await?
+            }
             None => 0,
         };
         Ok(SweepResult { overdue, due_soon })

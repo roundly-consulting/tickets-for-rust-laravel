@@ -26,11 +26,13 @@ pub(crate) fn name(name: &Text) -> Result<(), TicketsError> {
     }
 }
 
-/// A positive ISO-8601 duration.
+/// A positive ISO-8601 duration whose due date the calendar holds.
 pub(crate) fn due_in(value: Option<&str>) -> Result<Option<String>, TicketsError> {
     match value {
         None => Ok(None),
-        Some(value) if Duration::parse(value).is_some() => Ok(Some(value.to_owned())),
+        Some(value) if Duration::parse(value).is_some_and(|due| due.after(super::dates::now()).is_some()) => {
+            Ok(Some(value.to_owned()))
+        }
         Some(value) => Err(invalid("category.invalid_due_in", value)),
     }
 }
