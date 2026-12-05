@@ -24,10 +24,10 @@ impl DeleteTag {
         let by = actor::resolve(by, false);
         locks::transaction(async move || {
             Box::pin(locks::advisory(locks::TAGS)).await?;
-            let keys: Vec<i64> = db::table(tagging::PIVOT)
+            // A subquery, not an id list: a tag may sit on more tickets than a statement binds.
+            let keys = db::table(tagging::PIVOT)
                 .filter(db::col("ticket_tag_id").eq(tag.id))
-                .pluck::<i64>("ticket_id")
-                .await?;
+                .select(["ticket_id"]);
             let tickets = Ticket::query()
                 .filter(Ticket::id.is_in(keys))
                 .filter(Ticket::kept())

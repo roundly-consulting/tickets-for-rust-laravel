@@ -110,7 +110,7 @@ pub async fn tickets(raw_query: &str, viewer: &Viewer, manage: bool) -> Result<B
     if agent {
         sorts.push(AllowedSort::custom(
             "last_activity_at",
-            RawSort(Box::pin(last_activity(viewer)).await?),
+            LastActivitySort(Box::pin(visibility::agent_tickets(&viewer.model)).await),
         ));
     }
     let query = QueryBuilder::from_query_string(Ticket::query(), raw_query)
@@ -135,19 +135,34 @@ impl Sort<Ticket> for RawSort {
     }
 }
 
-/// The last activity of the tickets the viewer works on as an agent; for the rest (a ticket the
-/// viewer only requested or watches), the last update.
-async fn last_activity(viewer: &Viewer) -> Result<Raw, TicketsError> {
-    let Some(scope) = Box::pin(visibility::agent_tickets(&viewer.model)).await else {
-        return Ok(db::raw!("last_activity_at"));
-    };
-    let ids: Vec<i64> = Ticket::query().filter(scope).pluck(Ticket::id).await?;
-    if ids.is_empty() {
-        return Ok(db::raw!("updated_at"));
+/// The last activity of the tickets the viewer works on as an agent (`Some` holds that scope;
+/// `None`: every ticket); for the rest (a ticket the viewer only requested or watches), the last
+/// update. As the PHP `LastActivitySort`, the scope is a joined subquery, never an id list, which
+/// a large scope would push past the driver's bind limit.
+struct LastActivitySort(Option<Condition>);
+
+impl Sort<Ticket> for LastActivitySort {
+    fn apply(&self, query: Builder<Ticket>, direction: SortDirection, _property: &str) -> Builder<Ticket> {
+        let order = |raw: Raw| match direction {
+            SortDirection::Descending => raw.desc(),
+            SortDirection::Ascending => raw.asc(),
+        };
+        let Some(scope) = &self.0 else {
+            return query.order_by(order(db::raw!("tickets.last_activity_at")));
+        };
+        let keys = Ticket::query()
+            .filter(scope.clone())
+            .select_column(db::raw!("tickets.id as agent_ticket_key"));
+        // A model query keeps selecting only the ticket's own columns.
+        query
+            .left_join(
+                db::sub(keys, "agent_tickets"),
+                db::col("agent_tickets.agent_ticket_key").eq(db::col("tickets.id")),
+            )
+            .order_by(order(db::raw!(
+                "case when agent_tickets.agent_ticket_key is null then tickets.updated_at else tickets.last_activity_at end"
+            )))
     }
-    Ok(db::raw!(
-        "case when id in ({...ids}) then last_activity_at else updated_at end"
-    ))
 }
 
 /// What a field filter knows about its key.

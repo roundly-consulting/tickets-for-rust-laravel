@@ -30,3 +30,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - A list that fails its `max` skips its item rules, and `distinct` runs in one pass.
 - In query-builder's `ignore` mode an unknown filter no longer lists every ticket: the list stays
   scoped to the viewer and hides trashed tickets.
+- A restricted agent's default sort and deleting a tag join a subquery instead of binding every
+  ticket id, which a large scope pushed past the driver's bind limit.

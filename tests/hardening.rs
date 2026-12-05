@@ -7,11 +7,13 @@ mod common;
 use std::time::{Duration, Instant};
 
 use laravel::testing::prelude::*;
+use package_toolkit_for_rust_laravel::reference::ModelRef;
 use query_builder_for_rust_laravel::{QueryBuilderConfig, UnknownParameterMode};
 use serde_json::{Value, json};
+use tickets_for_rust_laravel::data::TagData;
 use tickets_for_rust_laravel::index;
 use tickets_for_rust_laravel::resources::Viewer;
-use tickets_for_rust_laravel::{Ticket, tickets};
+use tickets_for_rust_laravel::{AgentScope, Ticket, tickets};
 
 use common::{User, r};
 
@@ -139,5 +141,107 @@ async fn an_ignored_unknown_filter_keeps_the_list_scoped(app: Application) -> la
     );
     assert_eq!(plain, ["Ada's"]);
     assert_eq!(unknown, plain);
+    Ok(())
+}
+
+/// Every agent works on every ticket, but through a condition (a restricted scope's code path).
+struct EveryTicket;
+
+#[package_toolkit_for_rust_laravel::async_trait]
+impl AgentScope for EveryTicket {
+    async fn allows(&self, _agent: &ModelRef, _ticket: &Ticket) -> bool {
+        true
+    }
+
+    async fn constrain(&self, _agent: &ModelRef) -> Option<laravel::db::Condition> {
+        Some(Ticket::id.gt(0_i64))
+    }
+}
+
+fn scoped_agents() -> Application {
+    common::configure_with(&[])
+        .with_services(|app| {
+            app.instance_as(std::sync::Arc::new(EveryTicket) as std::sync::Arc<dyn AgentScope>);
+        })
+        .create()
+}
+
+/// `count` bare ticket rows of `requester`, inserted in bulk (`trashed`: soft-deleted).
+async fn many_tickets(requester: &User, count: i64, trashed: bool) -> laravel::Result<()> {
+    let now = laravel::time::Timestamp::now();
+    for start in (0..count).step_by(500) {
+        let rows: Vec<laravel::db::Values> = (start..(start + 500).min(count))
+            .map(|number| {
+                laravel::db::Values::new()
+                    .set("reference", format!("BULK-{number}"))
+                    .set("number", number)
+                    .set("sequence_scope", "bulk")
+                    .set("subject", "Bulk")
+                    .set("priority", "normal")
+                    .set("requester_type", "user")
+                    .set("requester_id", requester.id)
+                    .set("channel", "api")
+                    .set("guest_access_version", 1_i64)
+                    .set("last_activity_at", now)
+                    .set("created_at", now)
+                    .set("updated_at", now)
+                    .set("deleted_at", trashed.then_some(now))
+            })
+            .collect();
+        laravel::db::table("tickets").insert(rows).await?;
+    }
+    Ok(())
+}
+
+// A12/B15: the restricted agent's default sort bound every ticket id of the scope, past the
+// driver's bind limit (SQLite's 32,766 here; 65,535 on PostgreSQL and MySQL).
+#[laravel::test(app = scoped_agents)]
+async fn a_large_agent_scope_still_lists(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    many_tickets(&ada, 33_000, false).await?;
+    let agent = Viewer::user(r(&grace)).await;
+    let page = Box::pin(index::tickets("", &agent, false))
+        .await?
+        .limit(3)
+        .get()
+        .await?;
+    assert_eq!(page.len(), 3);
+    let page = Box::pin(index::tickets("sort=last_activity_at", &agent, false))
+        .await?
+        .limit(3)
+        .get()
+        .await?;
+    assert_eq!(page.len(), 3);
+    Ok(())
+}
+
+// B15: deleting a tag bound every tagged ticket's id.
+#[laravel::test(app = common::create)]
+async fn deleting_a_tag_on_many_tickets_binds_no_id_list(app: Application) -> laravel::Result<()> {
+    let _ = app;
+    let ada = common::user("Ada", false).await?;
+    // Trashed, so the per-ticket untagging (a write each) stays out of the test's time.
+    many_tickets(&ada, 33_000, true).await?;
+    let tag = tickets()
+        .tags()
+        .create(TagData {
+            name: "bulk".to_owned(),
+            color: None,
+            project: None,
+        })
+        .await?;
+    let pivot: Vec<laravel::db::Values> = (1..=33_000_i64)
+        .map(|id| {
+            laravel::db::Values::new()
+                .set("ticket_id", id)
+                .set("ticket_tag_id", tag.id)
+        })
+        .collect();
+    for chunk in pivot.chunks(500) {
+        laravel::db::table("ticket_tag").insert(chunk.to_vec()).await?;
+    }
+    tickets().tags().delete(&tag).await?;
     Ok(())
 }
