@@ -144,11 +144,14 @@ impl ServiceProvider for TicketsServiceProvider {
         }
     }
 
-    // Boot only validates; the trait makes it async.
-    #[allow(clippy::unused_async_trait_impl)]
+    // Boot only validates.
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
         let settings = app.config().section::<TicketsConfig>().clone();
         settings.validate().map_err(crate::TicketsError::InvalidConfiguration)?;
+        // Against the host's priorities when it binds its own, not the shipped ones.
+        settings
+            .default_priority_checked(&crate::priorities::Priorities::current().await)
+            .map_err(crate::TicketsError::InvalidConfiguration)?;
         if let Some((kind, alias)) = self.roles.invalid_aliases().into_iter().next() {
             return Err(crate::TicketsError::InvalidConfiguration(
                 package_toolkit_for_rust_laravel::config::ConfigError::invalid(

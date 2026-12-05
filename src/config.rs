@@ -533,7 +533,8 @@ impl TicketsConfig {
         SCOPED.scope(self, work).await
     }
 
-    /// Checks every setting, as the PHP twin's strict readers do.
+    /// Checks every setting, as the PHP twin's strict readers do (the default priority is checked
+    /// against the bound priorities at boot, see [`Self::default_priority_checked`]).
     ///
     /// # Errors
     ///
@@ -552,7 +553,6 @@ impl TicketsConfig {
             }
         }
         self.auto_close()?;
-        self.default_priority_checked(&crate::priorities::Priorities::shipped())?;
         self.prefix()?;
         self.channel_list()?;
         self.channel_default()?;
