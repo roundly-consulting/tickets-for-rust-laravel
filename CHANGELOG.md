@@ -28,3 +28,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - A query key nested past 64 levels is dropped (query-builder's bounded parser) instead of
   overflowing the worker's stack and aborting the process.
 - A list that fails its `max` skips its item rules, and `distinct` runs in one pass.
+- In query-builder's `ignore` mode an unknown filter no longer lists every ticket: the list stays
+  scoped to the viewer and hides trashed tickets.

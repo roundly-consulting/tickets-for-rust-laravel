@@ -67,16 +67,19 @@ pub async fn tickets(raw_query: &str, viewer: &Viewer, manage: bool) -> Result<B
     if manage {
         names.push("trashed".to_owned());
     }
-    // An unknown filter answers first, as the PHP allow-list does before any filter runs.
+    // An unknown filter answers first, as the PHP allow-list does before any filter runs. In
+    // query-builder's `ignore` mode it is dropped, and the list stays scoped as always.
     if request.filter_keys().iter().any(|key| !names.contains(key)) {
         let noop: Vec<AllowedFilter<Ticket>> = names
             .iter()
             .map(|name| AllowedFilter::callback(name.clone(), |query, _, _| query))
             .collect();
-        return QueryBuilder::from_query_string(Ticket::query(), raw_query)
+        if let Err(error) = QueryBuilder::from_query_string(Ticket::query(), raw_query)
             .allowed_filters(noop)
             .build()
-            .map_err(TicketsError::Query);
+        {
+            return Err(TicketsError::Query(error));
+        }
     }
     let mut filters: Vec<AllowedFilter<Ticket>> = Vec::new();
     for name in &names {
