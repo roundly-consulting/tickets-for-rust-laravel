@@ -10,7 +10,7 @@ use laravel::testing::prelude::*;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use query_builder_for_rust_laravel::{QueryBuilderConfig, UnknownParameterMode};
 use serde_json::{Value, json};
-use tickets_for_rust_laravel::data::{CategoryData, TagData};
+use tickets_for_rust_laravel::data::{CategoryData, GuestData, TagData};
 use tickets_for_rust_laravel::index;
 use tickets_for_rust_laravel::resources::Viewer;
 use tickets_for_rust_laravel::{AgentScope, Ticket, TicketsConfig, TicketsError, tickets};
@@ -32,6 +32,7 @@ fn ignoring_unknown_filters() -> Application {
 async fn call(app: &Application, user: Option<&User>, method: &str, uri: &str, body: Value) -> (u16, Value) {
     let request = match method {
         "GET" => app.get(uri),
+        "DELETE" => app.delete(uri),
         _ => app.post(uri),
     }
     .header("accept", "application/json");
@@ -280,5 +281,36 @@ async fn out_of_range_durations_are_refused(app: Application) -> laravel::Result
     let mut config = TicketsConfig::current();
     config.app_timezone = "Mars/Olympus".to_owned();
     assert!(config.validate().is_err());
+    Ok(())
+}
+
+// A7: the default watchable list missed `guest`, so the API refused guest watchers.
+#[laravel::test(app = create)]
+async fn agents_manage_guest_watchers(app: Application) -> laravel::Result<()> {
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Printer")
+        .guest(GuestData::new([
+            ("name", json!("Gus")),
+            ("email", json!("gus@example.test")),
+        ]))
+        .as_system()
+        .create()
+        .await?;
+    let guest = ticket.requester_id;
+    let uri = format!("/api/tickets/{}/watchers/guest:{guest}", ticket.reference);
+    let (status, body) = call(&app, Some(&grace), "DELETE", &uri, Value::Null).await;
+    assert_eq!(status, 204, "{body}");
+    let uri = format!("/api/tickets/{}/watchers", ticket.reference);
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "POST",
+        &uri,
+        json!({"watcher": {"type": "guest", "id": guest}}),
+    )
+    .await;
+    assert!(matches!(status, 200 | 201), "{status} {body}");
     Ok(())
 }

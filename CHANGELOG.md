@@ -45,3 +45,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - Guest attachment URLs expire with the guest's link instead of a fresh link TTL.
 - The API throttle runs after authentication and counts each user (with `api_via` every client
   behind one IP shared it); the guest throttle counts per IP and ticket.
+- Guests can be added and removed as watchers through the API when no watchable list is set
+  (the default list now holds `guest`, as in PHP).

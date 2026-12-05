@@ -486,10 +486,10 @@ pub(crate) fn map(kind: Kind) -> BTreeMap<String, Arc<dyn PartyType>> {
             if let Some(watchables) = &registry.watchables {
                 watchables.clone()
             } else {
+                // The PHP default: assignables plus every requester type, `guest` included.
                 let mut map = registry.assignables.clone();
-                for (alias, kind) in &registry.requesters {
-                    map.insert(alias.clone(), kind.clone());
-                }
+                drop(registry);
+                map.extend(self::map(Kind::Requesters));
                 map
             }
         }
