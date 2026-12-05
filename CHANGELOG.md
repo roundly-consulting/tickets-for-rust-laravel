@@ -70,3 +70,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   them for a Markdown notifier, and `mail_text::unescape` is their inverse.
 - `Debug` for `TicketNotification` and `Outcome::Url` leaves out the mail address and the signed
   guest link.
+- Field errors keep the rule order, as Laravel's, so `message` names the first failing field.
+- A map key holding a dot (`options: {"1.5": …}`) is checked as one key, not a path.

@@ -692,3 +692,54 @@ fn debug_output_hides_links_and_addresses() {
     let outcome = tickets_for_rust_laravel::Outcome::Url("https://x.test/?signature=s3cr3t".to_owned());
     assert!(!format!("{outcome:?}").contains("s3cr3t"));
 }
+
+// B17: field errors came out alphabetically, so `message` named another field than Laravel's.
+#[laravel::test(app = create)]
+async fn errors_keep_the_rule_order(app: Application) -> laravel::Result<()> {
+    let grace = common::user("Grace", true).await?;
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "POST",
+        "/api/tickets",
+        json!({"subject": 5, "description": 5}),
+    )
+    .await;
+    assert_eq!(status, 422, "{body}");
+    let keys: Vec<&String> = body["errors"]
+        .as_object()
+        .map_or_else(Vec::new, |errors| errors.keys().collect());
+    assert_eq!(keys.first().map(|key| key.as_str()), Some("subject"), "{body}");
+    assert!(
+        body["message"].as_str().unwrap_or_default().contains("subject"),
+        "{body}"
+    );
+    Ok(())
+}
+
+// B19: a map key with a dot was split into a path, so `options: {"1.5": …}` failed as required.
+#[laravel::test(app = create)]
+async fn map_keys_may_hold_dots(app: Application) -> laravel::Result<()> {
+    let grace = common::user("Grace", true).await?;
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "POST",
+        "/api/ticket-fields",
+        json!({"key": "size", "type": "select", "label": "Size", "options": {"1.5": "One and a half", "2": "Two"}}),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "POST",
+        "/api/ticket-fields",
+        json!({"key": "width", "type": "select", "label": "Width", "options": {"1.5": [], "2": "Two"}}),
+    )
+    .await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body["errors"].get("options.1.5").is_some(), "{body}");
+    assert!(!body.to_string().contains("\\u0000"), "{body}");
+    Ok(())
+}

@@ -30,11 +30,20 @@ pub(crate) struct Input {
     duplicates: HashMap<String, HashSet<String>>,
 }
 
+/// Stands for a dot inside an input map key while the key is part of a dotted path (Laravel's
+/// `Validator::$dotPlaceholder`): `options: {"1.5": …}` is checked as one key, not two.
+const DOT: &str = "\u{0}dot\u{0}";
+
+/// A key path as shown in errors and messages (its escaped dots back as dots).
+fn shown(key: &str) -> String {
+    key.replace(DOT, ".")
+}
+
 fn attribute(field: &str) -> String {
     let wildcard: String = field
         .split('.')
         .map(|part| {
-            if part.bytes().all(|byte| byte.is_ascii_digit()) {
+            if part.bytes().all(|byte| byte.is_ascii_digit()) || part.contains(DOT) {
                 "*"
             } else {
                 part
@@ -48,7 +57,7 @@ fn attribute(field: &str) -> String {
             return translation::trans(&lookup);
         }
     }
-    field.replace('_', " ")
+    shown(field).replace('_', " ")
 }
 
 fn template(rule: &str) -> &'static str {
@@ -201,6 +210,7 @@ fn lookup<'a>(values: &'a Map<String, Value>, path: &str) -> Option<&'a Value> {
     let mut current = values.get(parts.next()?)?;
     for part in parts {
         current = match current {
+            Value::Object(map) if part.contains(DOT) => map.get(&shown(part))?,
             Value::Object(map) => map.get(part)?,
             Value::Array(items) => items.get(part.parse::<usize>().ok()?)?,
             _ => return None,
@@ -216,7 +226,7 @@ fn expand(values: &Map<String, Value>, pattern: &str) -> Vec<String> {
     };
     let indices: Vec<String> = match lookup(values, head) {
         Some(Value::Array(items)) => (0..items.len()).map(|index| index.to_string()).collect(),
-        Some(Value::Object(map)) => map.keys().cloned().collect(),
+        Some(Value::Object(map)) => map.keys().map(|name| name.replace('.', DOT)).collect(),
         _ => return Vec::new(),
     };
     indices
@@ -250,7 +260,7 @@ impl Input {
     }
 
     fn fail(&mut self, key: &str, text: String) {
-        self.errors.entry(key.to_owned()).or_default().push(text);
+        self.errors.entry(shown(key)).or_default().push(text);
     }
 
     /// Checks `pattern` (a key, `*` allowed) against Laravel `rules`. The item rules of a list

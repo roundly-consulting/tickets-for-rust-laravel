@@ -1,8 +1,6 @@
 //! Guest fields: reading a guest's display name and contact route, validating submitted
 //! fields, and identity lookups (the PHP `GuestDirectory`, `GuestFields`, `GuestAccess`).
 
-use std::collections::BTreeMap;
-
 use attributes_for_rust_laravel::{Attribute, AttributeData, AttributeValue, Owner, OwnerAttributes};
 use indexmap::IndexMap;
 use laravel::model::Model;
@@ -316,7 +314,7 @@ pub(crate) fn rekey(error: TicketsError, prefix: &str) -> TicketsError {
                     Some(name) => (format!("{prefix}.{name}"), messages),
                     None => (key, messages),
                 })
-                .collect::<BTreeMap<_, _>>(),
+                .collect::<indexmap::IndexMap<_, _>>(),
         ),
         other => other,
     }

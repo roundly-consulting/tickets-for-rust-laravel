@@ -1,7 +1,7 @@
 //! The package's one error type, with the PHP twin's (translated) exception messages and the
 //! HTTP status and `code` its JSON API answers with.
 
-use std::collections::BTreeMap;
+use indexmap::IndexMap;
 
 use attributes_for_rust_laravel::AttributesError;
 use comments_for_rust_laravel::CommentsError;
@@ -17,7 +17,7 @@ pub fn message(key: &str, replace: &[(&str, &str)]) -> String {
 }
 
 /// Field errors keyed by input name (`fields.serial`), in input order.
-pub type FieldErrors = BTreeMap<String, Vec<String>>;
+pub type FieldErrors = IndexMap<String, Vec<String>>;
 
 /// Everything the package can refuse.
 #[derive(Debug, Clone, thiserror::Error, laravel::errors::Status)]
