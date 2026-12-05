@@ -194,6 +194,11 @@ pub fn configure_with(envs: &[(&str, &str)]) -> ApplicationBuilder {
 
 /// The suite's application without a per-test database transaction.
 pub fn bare(envs: Vec<(String, String)>) -> ApplicationBuilder {
+    bare_with(envs, provider())
+}
+
+/// [`bare`] around another tickets provider.
+pub fn bare_with(envs: Vec<(String, String)>, tickets: TicketsServiceProvider) -> ApplicationBuilder {
     testing_for_rust_laravel::app::configure(
         DIR,
         MediaLibraryServiceProvider::default()
@@ -208,7 +213,7 @@ pub fn bare(envs: Vec<(String, String)>) -> ApplicationBuilder {
         providers.add(LifecycleServiceProvider::new().subject::<Ticket>());
         providers.add(AttributesServiceProvider::new());
         providers.add(query_builder_for_rust_laravel::QueryBuilderServiceProvider);
-        providers.add(provider());
+        providers.add(tickets);
     })
     .with_auth(|auth, _| {
         auth.session::<laravel::model::Users<User>>();

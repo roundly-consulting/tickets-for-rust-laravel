@@ -853,3 +853,162 @@ async fn attachments_and_activity_go_through_the_api(app: Application) -> larave
     assert_eq!(flood.await.status().as_u16(), 422);
     Ok(())
 }
+
+#[laravel::test(app = create)]
+async fn invalid_input_names_each_field(app: Application) -> laravel::Result<()> {
+    laravel::storage::fake("local")?;
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Validated")
+        .requester(r(&ada))
+        .by(Some(r(&grace)))
+        .create()
+        .await?;
+    let base = format!("/api/tickets/{}", ticket.reference);
+    let long = "x".repeat(300);
+    let cases: Vec<(&str, String, Value, &str)> = vec![
+        ("POST", "/api/tickets".into(), json!({}), "subject"),
+        ("POST", "/api/tickets".into(), json!({"subject": long}), "subject"),
+        ("POST", "/api/tickets".into(), json!({"subject": 5}), "subject"),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "category_id": "abc"}),
+            "category_id",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "category_id": 0}),
+            "category_id",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "due_at": "someday"}),
+            "due_at",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "due_at": "2001-01-01T00:00:00Z"}),
+            "due_at",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "tags": "vpn"}),
+            "tags",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "tags": [long]}),
+            "tags.0",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "watchers": [{"type": "user"}]}),
+            "watchers.0.id",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "watchers": [{"type": "user", "id": 1, "extra": 1}]}),
+            "watchers.0",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "guest": {"name": "Gus"}, "requester": {"type": "user", "id": 1}}),
+            "guest",
+        ),
+        (
+            "POST",
+            "/api/tickets".into(),
+            json!({"subject": "x", "guest": {"name": ["a"]}}),
+            "guest.name",
+        ),
+        ("PATCH", base.clone(), json!({"subject": ""}), "subject"),
+        ("PATCH", base.clone(), json!({"priority": null}), "priority"),
+        ("PATCH", base.clone(), json!({"requester": "user:1"}), "requester"),
+        (
+            "POST",
+            "/api/tickets/bulk".into(),
+            json!({"action": "fly", "tickets": []}),
+            "action",
+        ),
+        (
+            "POST",
+            "/api/tickets/bulk".into(),
+            json!({"action": "assign", "tickets": ["A", "A"]}),
+            "tickets.0",
+        ),
+        (
+            "POST",
+            "/api/tickets/bulk".into(),
+            json!({"action": "assign", "tickets": ["A"], "claim": "maybe"}),
+            "claim",
+        ),
+        (
+            "POST",
+            "/api/tickets/bulk".into(),
+            json!({"action": "tags", "tickets": ["A"]}),
+            "tags",
+        ),
+        ("PUT", format!("{base}/assignee"), json!({"claim": "no"}), "claim"),
+        ("POST", format!("{base}/replies"), json!({"body": ""}), "body"),
+        (
+            "POST",
+            format!("{base}/transitions/start"),
+            json!({"reason": 5}),
+            "reason",
+        ),
+        ("GET", format!("{base}/comments?per_page=0"), Value::Null, "per_page"),
+        (
+            "GET",
+            format!("{base}/comments?internal=maybe"),
+            Value::Null,
+            "internal",
+        ),
+        ("GET", "/api/tickets?page=abc".into(), Value::Null, "page"),
+        ("PUT", format!("{base}/fields"), json!({}), "fields"),
+        ("PUT", format!("{base}/tags"), json!({"tags": "vpn"}), "tags"),
+        ("POST", format!("{base}/links"), json!({"type": "blocks"}), "ticket"),
+        (
+            "POST",
+            format!("{base}/links"),
+            json!({"ticket": "TCK-9", "type": "loves"}),
+            "type",
+        ),
+        ("POST", format!("{base}/merge"), json!({}), "target"),
+        ("POST", "/api/ticket-categories".into(), json!({"name": ""}), "name"),
+        (
+            "POST",
+            "/api/ticket-categories".into(),
+            json!({"name": "x", "position": -1}),
+            "position",
+        ),
+        (
+            "POST",
+            "/api/ticket-categories".into(),
+            json!({"name": "x", "is_active": "maybe"}),
+            "is_active",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (method, uri, body, field) in &cases {
+        let (status, answer) = call(&app, Some(&grace), method, uri, body.clone()).await;
+        let named = answer["errors"]
+            .as_object()
+            .is_some_and(|errors| errors.contains_key(*field));
+        if status != 422 || !named {
+            wrong.push(format!("{method} {uri} {body}: {status} {answer}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    Ok(())
+}

@@ -62,3 +62,14 @@ async fn unknown_list_entries_are_dropped() {
         assert_eq!(boot_error(key, value).await, "", "{key}={value}");
     }
 }
+
+// Only booted, never used: the alias registry it installs is process-wide.
+#[laravel::test]
+async fn a_bad_alias_stops_the_boot() {
+    let tickets = tickets_for_rust_laravel::TicketsServiceProvider::new().requester::<common::User>("Bad Alias");
+    let booted = common::bare_with(common::environment(&[]), tickets)
+        .create()
+        .boot()
+        .await;
+    assert!(booted.is_err());
+}
