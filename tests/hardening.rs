@@ -633,7 +633,10 @@ async fn rules_that_cannot_be_enforced_are_refused(app: Application) -> laravel:
         .define()
         .await?;
     let mut stored = field.clone();
-    laravel::model::update!(stored { rules: Some(json!(["size:9"])) }).await?;
+    laravel::model::update!(stored {
+        rules: Some(json!(["size:9"]))
+    })
+    .await?;
     let ada = common::user("Ada", false).await?;
     let ticket = tickets()
         .make()
