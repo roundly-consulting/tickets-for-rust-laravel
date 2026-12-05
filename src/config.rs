@@ -39,20 +39,6 @@ impl FromStr for Flag {
     }
 }
 
-impl From<&str> for Flag {
-    /// A default written in code.
-    ///
-    /// # Panics
-    ///
-    /// On a value that isn't a boolean: a bug in the package.
-    fn from(value: &str) -> Self {
-        match value.parse() {
-            Ok(flag) => flag,
-            Err(error) => panic!("{error}"),
-        }
-    }
-}
-
 impl From<bool> for Flag {
     fn from(value: bool) -> Self {
         Self(value)
@@ -275,7 +261,7 @@ pub struct TicketsConfig {
     pub app_timezone: String,
 
     /// Serve the guest endpoints and accept guest requesters (`TICKETS_GUESTS`).
-    #[env("TICKETS_GUESTS", default = "on")]
+    #[env("TICKETS_GUESTS", default = Flag(true))]
     pub guests: Flag,
 
     /// The guest fields.
@@ -283,12 +269,12 @@ pub struct TicketsConfig {
     pub guest_fields: Vec<GuestField>,
 
     /// A guest must give at least one identifying field (`TICKETS_GUESTS_REQUIRE_ONE_IDENTIFYING`).
-    #[env("TICKETS_GUESTS_REQUIRE_ONE_IDENTIFYING", default = "on")]
+    #[env("TICKETS_GUESTS_REQUIRE_ONE_IDENTIFYING", default = Flag(true))]
     pub guests_require_one_identifying: Flag,
 
     /// A returning guest's other fields are updated from the new input
     /// (`TICKETS_GUESTS_UPDATE_ON_RESOLVE`).
-    #[env("TICKETS_GUESTS_UPDATE_ON_RESOLVE", default = "off")]
+    #[env("TICKETS_GUESTS_UPDATE_ON_RESOLVE", default = Flag(false))]
     pub guests_update_on_resolve: Flag,
 
     /// How long a guest link stays valid (`TICKETS_GUEST_LINK_TTL`).
@@ -296,7 +282,7 @@ pub struct TicketsConfig {
     pub guest_link_ttl: String,
 
     /// Revoke every guest link when the ticket closes (`TICKETS_GUESTS_REVOKE_ON_CLOSE`).
-    #[env("TICKETS_GUESTS_REVOKE_ON_CLOSE", default = "off")]
+    #[env("TICKETS_GUESTS_REVOKE_ON_CLOSE", default = Flag(false))]
     pub guests_revoke_on_close: Flag,
 
     /// How deep the category tree may go (`TICKETS_CATEGORIES_MAX_DEPTH`, 1–50).
@@ -317,36 +303,32 @@ pub struct TicketsConfig {
     pub fields_defer_required_in: Vec<String>,
 
     /// Approve a ticket reply the comments moderation left pending (`TICKETS_COMMENTS_AUTO_APPROVE`).
-    #[env("TICKETS_COMMENTS_AUTO_APPROVE", default = "on")]
+    #[env("TICKETS_COMMENTS_AUTO_APPROVE", default = Flag(true))]
     pub comments_auto_approve: Flag,
 
     /// A requester's reply reopens a resolved ticket (`TICKETS_REPLY_REOPENS`).
-    #[env("TICKETS_REPLY_REOPENS", default = "on")]
+    #[env("TICKETS_REPLY_REOPENS", default = Flag(true))]
     pub reply_reopens: Flag,
 
     /// Watchers may view the ticket (`TICKETS_WATCHERS_CAN_VIEW`).
-    #[env("TICKETS_WATCHERS_CAN_VIEW", default = "on")]
+    #[env("TICKETS_WATCHERS_CAN_VIEW", default = Flag(true))]
     pub watchers_can_view: Flag,
 
     /// The requester watches a new ticket (`TICKETS_AUTO_WATCH_REQUESTER`).
-    #[env("TICKETS_AUTO_WATCH_REQUESTER", default = "on")]
+    #[env("TICKETS_AUTO_WATCH_REQUESTER", default = Flag(true))]
     pub auto_watch_requester: Flag,
 
     /// The assignee watches the ticket (`TICKETS_AUTO_WATCH_ASSIGNEE`).
-    #[env("TICKETS_AUTO_WATCH_ASSIGNEE", default = "on")]
+    #[env("TICKETS_AUTO_WATCH_ASSIGNEE", default = Flag(true))]
     pub auto_watch_assignee: Flag,
 
     /// An agent who writes on the ticket watches it (`TICKETS_AUTO_WATCH_AGENT_REPLIERS`).
-    #[env("TICKETS_AUTO_WATCH_AGENT_REPLIERS", default = "on")]
+    #[env("TICKETS_AUTO_WATCH_AGENT_REPLIERS", default = Flag(true))]
     pub auto_watch_agent_repliers: Flag,
 
     /// Someone mentioned who may read the comment watches it (`TICKETS_AUTO_WATCH_MENTIONED`).
-    #[env("TICKETS_AUTO_WATCH_MENTIONED", default = "off")]
+    #[env("TICKETS_AUTO_WATCH_MENTIONED", default = Flag(false))]
     pub auto_watch_mentioned: Flag,
-
-    /// Register the packaged ticket policy (`TICKETS_REGISTER_POLICY`).
-    #[env("TICKETS_REGISTER_POLICY", default = "on")]
-    pub register_policy: Flag,
 
     /// The ability that makes a user an agent (`TICKETS_ABILITY_AGENT`).
     #[env("TICKETS_ABILITY_AGENT", default = "tickets.agent")]
@@ -369,24 +351,24 @@ pub struct TicketsConfig {
     pub requester_transitions: Vec<String>,
 
     /// Watchers may run the requester transitions too (`TICKETS_PARTICIPANTS_CAN_TRANSITION`).
-    #[env("TICKETS_PARTICIPANTS_CAN_TRANSITION", default = "off")]
+    #[env("TICKETS_PARTICIPANTS_CAN_TRANSITION", default = Flag(false))]
     pub participants_can_transition: Flag,
 
     /// Anyone signed in may file a ticket (`TICKETS_SELF_SERVICE`).
-    #[env("TICKETS_SELF_SERVICE", default = "on")]
+    #[env("TICKETS_SELF_SERVICE", default = Flag(true))]
     pub self_service: Flag,
 
     /// The requester may edit an unresolved ticket's subject and description
     /// (`TICKETS_REQUESTER_CAN_EDIT`).
-    #[env("TICKETS_REQUESTER_CAN_EDIT", default = "on")]
+    #[env("TICKETS_REQUESTER_CAN_EDIT", default = Flag(true))]
     pub requester_can_edit: Flag,
 
     /// Unknown tag names are created on the fly (`TICKETS_TAGS_FREE_FORM`).
-    #[env("TICKETS_TAGS_FREE_FORM", default = "on")]
+    #[env("TICKETS_TAGS_FREE_FORM", default = Flag(true))]
     pub tags_free_form: Flag,
 
     /// Links between tickets of different projects (`TICKETS_LINKS_CROSS_PROJECT`).
-    #[env("TICKETS_LINKS_CROSS_PROJECT", default = "on")]
+    #[env("TICKETS_LINKS_CROSS_PROJECT", default = Flag(true))]
     pub links_cross_project: Flag,
 
     /// How deep the cycle check follows links (`TICKETS_LINKS_MAX_DEPTH`, 1–1000).
@@ -394,15 +376,15 @@ pub struct TicketsConfig {
     pub links_max_depth: String,
 
     /// Unresolved blockers prevent starting a ticket (`TICKETS_LINKS_BLOCKERS_PREVENT_START`).
-    #[env("TICKETS_LINKS_BLOCKERS_PREVENT_START", default = "off")]
+    #[env("TICKETS_LINKS_BLOCKERS_PREVENT_START", default = Flag(false))]
     pub links_blockers_prevent_start: Flag,
 
     /// Merging across projects (`TICKETS_MERGE_CROSS_PROJECT`).
-    #[env("TICKETS_MERGE_CROSS_PROJECT", default = "off")]
+    #[env("TICKETS_MERGE_CROSS_PROJECT", default = Flag(false))]
     pub merge_cross_project: Flag,
 
     /// A merge moves the source's attachments (`TICKETS_MERGE_MOVE_ATTACHMENTS`).
-    #[env("TICKETS_MERGE_MOVE_ATTACHMENTS", default = "on")]
+    #[env("TICKETS_MERGE_MOVE_ATTACHMENTS", default = Flag(true))]
     pub merge_move_attachments: Flag,
 
     /// The media bucket of ticket attachments (`TICKETS_ATTACHMENTS_BUCKET`).
@@ -422,19 +404,17 @@ pub struct TicketsConfig {
     pub attachments_max_kb: String,
 
     /// Record the activity timeline (`TICKETS_ACTIVITY`).
-    #[env("TICKETS_ACTIVITY", default = "on")]
+    #[env("TICKETS_ACTIVITY", default = Flag(true))]
     pub activity: Flag,
 
-    /// Attribute a call without an actor to the authenticated user (`TICKETS_ACTOR_FROM_AUTH`).
-    #[env("TICKETS_ACTOR_FROM_AUTH", default = "on")]
+    /// Attribute a call without an actor to the user [`acting_as`](crate::acting_as) scoped
+    /// (`TICKETS_ACTOR_FROM_AUTH`). Rust has no request-wide authenticated user outside a
+    /// handler, so the host scopes it; the API passes its user explicitly.
+    #[env("TICKETS_ACTOR_FROM_AUTH", default = Flag(true))]
     pub actor_from_auth: Flag,
 
-    /// The guard the actor is read from; blank is the default guard (`TICKETS_ACTOR_GUARD`).
-    #[env("TICKETS_ACTOR_GUARD", default = "")]
-    pub actor_guard: String,
-
     /// Serve the JSON API (`TICKETS_ROUTES`).
-    #[env("TICKETS_ROUTES", default = "off")]
+    #[env("TICKETS_ROUTES", default = Flag(false))]
     pub routes: Flag,
 
     /// The URI prefix of the API (`TICKETS_ROUTES_PREFIX`).
@@ -458,7 +438,7 @@ pub struct TicketsConfig {
     pub routes_bulk_max: String,
 
     /// Send notifications (`TICKETS_NOTIFICATIONS`).
-    #[env("TICKETS_NOTIFICATIONS", default = "on")]
+    #[env("TICKETS_NOTIFICATIONS", default = Flag(true))]
     pub notifications: Flag,
 
     /// The channels notifications go out on (`TICKETS_NOTIFICATIONS_CHANNELS`).
@@ -470,11 +450,11 @@ pub struct TicketsConfig {
     pub notifications_queue: String,
 
     /// Tell the one who acted too (`TICKETS_NOTIFY_ACTOR`).
-    #[env("TICKETS_NOTIFY_ACTOR", default = "off")]
+    #[env("TICKETS_NOTIFY_ACTOR", default = Flag(false))]
     pub notify_actor: Flag,
 
     /// Mail guest requesters and guest watchers (`TICKETS_NOTIFY_GUESTS`).
-    #[env("TICKETS_NOTIFY_GUESTS", default = "on")]
+    #[env("TICKETS_NOTIFY_GUESTS", default = Flag(true))]
     pub notify_guests: Flag,
 
     /// The link a signed-in recipient's mail opens, `{reference}` filled in

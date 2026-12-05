@@ -72,7 +72,8 @@ impl TicketHandle {
         self.acting.clone()
     }
 
-    /// Changes the subject, description, project, channel or meta.
+    /// Changes the subject, description, priority, category, due date, requester or meta (the
+    /// fields [`UpdateTicket`] carries).
     ///
     /// # Errors
     ///

@@ -91,3 +91,6 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - `tickets:doctor` checks for real: `api/policy` errors when the API is served without a
   `TicketsGate`, `attachments/disk` warns about the web-served `public` disk, and
   `attachments/temporary_urls` probes the disks when media-library's stream route is off.
+- Removed the unused `TICKETS_REGISTER_POLICY` and `TICKETS_ACTOR_GUARD` settings; `Flag`
+  defaults are typed (`Flag(true)`), so `Flag` no longer converts from text with a panic; rustdoc
+  of the guest link, `TicketHandle::update` and `acting_as` corrected.

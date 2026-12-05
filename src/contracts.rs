@@ -137,7 +137,8 @@ pub(crate) async fn conversation_lock() -> Arc<dyn ConversationLock> {
 }
 
 /// The default generator: a temporary signed URL to the guest route
-/// (`GET {prefix}/guest/{ticket}/{guest}?v=…`), valid for `TICKETS_GUEST_LINK_TTL`.
+/// (`GET {prefix}/tickets/guest/{ticket}?guest=…&v=…&expires=…&signature=…`), valid for
+/// `TICKETS_GUEST_LINK_TTL`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SignedRouteLinkGenerator;
 
