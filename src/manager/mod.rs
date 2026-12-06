@@ -116,6 +116,18 @@ impl TicketsManager {
             .filter(Box::pin(crate::support::visibility::constrain(user)).await)
     }
 
+    /// The ticket policy the JSON API asks (the bound [`TicketPolicy`](crate::TicketPolicy), else
+    /// the shipped [`DefaultTicketPolicy`](crate::DefaultTicketPolicy)), for host code that asks
+    /// the same rules: `policy.merge(&Viewer::user(user).await, &ticket).await`.
+    ///
+    /// # Errors
+    ///
+    /// Outside a running application.
+    pub async fn policy(&self) -> Result<std::sync::Arc<dyn crate::TicketPolicy>, TicketsError> {
+        running()?;
+        Ok(crate::policy::bound().await)
+    }
+
     /// The tickets of a project.
     #[must_use]
     pub fn project(&self, project: ModelRef) -> ProjectTickets {

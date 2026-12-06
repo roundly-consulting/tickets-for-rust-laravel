@@ -14,6 +14,7 @@
 pub mod guest;
 pub(crate) mod input;
 pub(crate) mod policy;
+pub(crate) mod rules;
 
 use comments_for_rust_laravel::Comment;
 use indexmap::IndexMap;
@@ -408,6 +409,7 @@ async fn tickets_index<U: ApiUser>(request: Request) -> laravel::Result<Response
             input.rules("per_page", &["nullable", "integer", "min:1", &bound]);
             input.rules("page", &["nullable", "integer", "min:1"]);
             let input = input.finish()?;
+            policy::view_any(&call.viewer).await?;
             let per_page = input
                 .integer("per_page")
                 .and_then(|value| u64::try_from(value).ok())
@@ -461,7 +463,7 @@ async fn tickets_store<U: ApiUser>(request: Request) -> laravel::Result<Response
 #[allow(clippy::too_many_lines)]
 async fn tickets_store_call<U: ApiUser>(request: &Request) -> Outcome {
     let call = Call::new::<U>(request).await?;
-    policy::create(&call.viewer)?;
+    policy::create(&call.viewer).await?;
     let mut input = Input::of(request);
     input.rules("subject", &["required", "string", "max:255"]);
     input.rules("description", &["nullable", "string", "max:65535"]);
@@ -622,7 +624,7 @@ async fn tickets_destroy<U: ApiUser>(Params(reference): Params<String>, request:
             let call = Call::new::<U>(&request).await?;
             let ticket = call.ticket(&reference, false).await?;
             policy::view(&call.viewer, &ticket).await?;
-            policy::manage(&call.viewer, &ticket).await?;
+            policy::delete(&call.viewer, &ticket).await?;
             Box::pin(call.handle(&ticket).delete()).await?;
             Ok(no_content())
         }
@@ -636,7 +638,7 @@ async fn tickets_restore<U: ApiUser>(Params(reference): Params<String>, request:
             let call = Call::new::<U>(&request).await?;
             let ticket = call.ticket(&reference, true).await?;
             policy::view(&call.viewer, &ticket).await?;
-            policy::manage(&call.viewer, &ticket).await?;
+            policy::restore(&call.viewer, &ticket).await?;
             Box::pin(call.handle(&ticket).restore()).await?;
             call.detailed(&ticket).await
         }
@@ -758,7 +760,7 @@ async fn bulk_one(call: &Call, input: &Input, reference: &str) -> Result<(), Tic
             Box::pin(handle.prioritize(input.string("priority").unwrap_or_default())).await?;
         }
         _ => {
-            policy::agent(&call.viewer, &ticket).await?;
+            policy::tag(&call.viewer, &ticket).await?;
             let mut tags = handle.tags();
             Box::pin(tags.attach(input.strings("tags.attach"))).await?;
             Box::pin(tags.detach(input.strings("tags.detach"))).await?;
@@ -786,8 +788,8 @@ pub(crate) async fn available(
     let mut listed = Vec::new();
     for transition in Box::pin(handle.available_transitions()).await? {
         let may = match requester_side {
-            Some(guest) => policy::requester_may(guest, ticket, Some(&transition.name)).await,
-            None => policy::may_transition(viewer, ticket, Some(&transition.name)).await,
+            Some(guest) => rules::requester_may(guest, ticket, Some(&transition.name)).await,
+            None => policy::transition(viewer, ticket, Some(&transition.name)).await.is_ok(),
         };
         if may {
             listed.push(json!({
@@ -903,7 +905,7 @@ async fn comments_index<U: ApiUser>(Params(reference): Params<String>, request: 
             let input = input.finish()?;
             let internal = input.flag("internal") == Some(true);
             if internal {
-                policy::agent(&call.viewer, &ticket).await?;
+                policy::view_internal(&call.viewer, &ticket).await?;
             }
             let mut rows = Vec::new();
             for comment in Box::pin(call.handle(&ticket).thread(internal)).await? {
@@ -969,7 +971,7 @@ async fn notes_store<U: ApiUser>(Params(reference): Params<String>, request: Req
             let mut input = Input::of(&request);
             message_rules(&mut input);
             let input = input.finish()?;
-            policy::agent(&call.viewer, &ticket).await?;
+            policy::note(&call.viewer, &ticket).await?;
             let note = message_data(&request, &input).await?;
             let comment = Box::pin(call.handle(&ticket).note(note)).await?;
             created(&comment, &ticket, &call.viewer).await
@@ -1012,7 +1014,7 @@ async fn comments_update<U: ApiUser>(
             input.rules("body", &["required", "string", "max:65535"]);
             let input = input.finish()?;
             let comment = message_of(&ticket, &id, &call.viewer).await?;
-            policy::comment(&call.viewer, &ticket, &comment).await?;
+            policy::update_comment(&call.viewer, &ticket, &comment).await?;
             let updated = Box::pin(
                 call.handle(&ticket)
                     .edit_comment(&comment, input.string("body").unwrap_or_default()),
@@ -1041,7 +1043,7 @@ async fn comments_destroy<U: ApiUser>(
             let ticket = call.ticket(&reference, false).await?;
             policy::view(&call.viewer, &ticket).await?;
             let comment = message_of(&ticket, &id, &call.viewer).await?;
-            policy::comment(&call.viewer, &ticket, &comment).await?;
+            policy::delete_comment(&call.viewer, &ticket, &comment).await?;
             Box::pin(call.handle(&ticket).delete_comment(&comment)).await?;
             Ok(no_content())
         }
@@ -1105,7 +1107,7 @@ async fn watchers_index<U: ApiUser>(Params(reference): Params<String>, request: 
             let call = Call::new::<U>(&request).await?;
             let ticket = call.ticket(&reference, false).await?;
             policy::view(&call.viewer, &ticket).await?;
-            policy::watchers(&call.viewer, &ticket, None).await?;
+            policy::manage_watchers(&call.viewer, &ticket, None).await?;
             watcher_list(&ticket, &call.viewer, 200).await
         }
         .await,
@@ -1123,7 +1125,7 @@ async fn watchers_store<U: ApiUser>(Params(reference): Params<String>, request: 
             let watcher = resolve(Kind::Watchables, input.reference("watcher"))
                 .await?
                 .ok_or(TicketsError::WatcherNoActor)?;
-            policy::watchers(&call.viewer, &ticket, Some(&watcher)).await?;
+            policy::manage_watchers(&call.viewer, &ticket, Some(&watcher)).await?;
             Box::pin(call.handle(&ticket).watchers().add(watcher.clone())).await?;
             if !call.viewer.is_agent_on(&ticket).await {
                 let person = Box::pin(resources::person(Some(&watcher), &call.viewer, false)).await;
@@ -1153,7 +1155,7 @@ async fn watchers_destroy<U: ApiUser>(
             let target = resolve(Kind::Watchables, Some((alias.to_owned(), key.to_owned())))
                 .await?
                 .ok_or_else(unknown)?;
-            policy::watchers(&call.viewer, &ticket, Some(&target)).await?;
+            policy::manage_watchers(&call.viewer, &ticket, Some(&target)).await?;
             Box::pin(call.handle(&ticket).watchers().remove(target)).await?;
             Ok(no_content())
         }
@@ -1173,7 +1175,7 @@ async fn watching<U: ApiUser>(reference: &str, request: &Request, on: bool) -> O
     let call = Call::new::<U>(request).await?;
     let ticket = call.ticket(reference, false).await?;
     policy::view(&call.viewer, &ticket).await?;
-    policy::watchers(&call.viewer, &ticket, Some(&call.model())).await?;
+    policy::manage_watchers(&call.viewer, &ticket, Some(&call.model())).await?;
     let mut watchers = call.handle(&ticket).watchers();
     if on {
         Box::pin(watchers.watch()).await?;
@@ -1194,7 +1196,7 @@ async fn tags_sync<U: ApiUser>(Params(reference): Params<String>, request: Reque
             input.rules("tags", &["present", "array", "max:50"]);
             input.rules("tags.*", &["string", "max:64"]);
             let input = input.finish()?;
-            policy::agent(&call.viewer, &ticket).await?;
+            policy::tag(&call.viewer, &ticket).await?;
             let mut tags = call.handle(&ticket).tags();
             Box::pin(tags.sync(input.strings("tags"))).await?;
             let rows: Vec<Value> = Box::pin(tags.all()).await?.iter().map(resources::tag).collect();
@@ -1220,7 +1222,7 @@ async fn links_index<U: ApiUser>(Params(reference): Params<String>, request: Req
             let call = Call::new::<U>(&request).await?;
             let ticket = call.ticket(&reference, false).await?;
             policy::view(&call.viewer, &ticket).await?;
-            policy::agent(&call.viewer, &ticket).await?;
+            policy::link(&call.viewer, &ticket).await?;
             link_list(&ticket, &call.viewer, 200).await
         }
         .await,
@@ -1245,10 +1247,10 @@ async fn links_store<U: ApiUser>(Params(reference): Params<String>, request: Req
             );
             input.rules("type", &["required", "string", &kinds]);
             let input = input.finish()?;
-            policy::agent(&call.viewer, &ticket).await?;
+            policy::link(&call.viewer, &ticket).await?;
             let other = call.ticket(&input.string("ticket").unwrap_or_default(), false).await?;
             policy::view(&call.viewer, &other).await?;
-            policy::agent(&call.viewer, &other).await?;
+            policy::link(&call.viewer, &other).await?;
             let kind = input
                 .string("type")
                 .as_deref()
@@ -1273,7 +1275,7 @@ async fn links_destroy<U: ApiUser>(
             let call = Call::new::<U>(&request).await?;
             let ticket = call.ticket(&reference, false).await?;
             policy::view(&call.viewer, &ticket).await?;
-            policy::agent(&call.viewer, &ticket).await?;
+            policy::link(&call.viewer, &ticket).await?;
             let missing = || TicketsError::RecordNotFound {
                 record: "link",
                 id: link.clone(),
@@ -1293,7 +1295,7 @@ async fn links_destroy<U: ApiUser>(
                 .find(other_key)
                 .await?
                 .ok_or_else(missing)?;
-            policy::agent(&call.viewer, &other).await?;
+            policy::link(&call.viewer, &other).await?;
             let (from, to) = if outgoing { (&ticket, &other) } else { (&other, &ticket) };
             Box::pin(call.handle(from).links().remove(to, row.kind)).await?;
             Ok(no_content())
@@ -1475,6 +1477,7 @@ async fn categories_index<U: ApiUser>(request: Request) -> laravel::Result<Respo
             let mut input = Input::of(&request);
             scoped_rules(&mut input);
             let input = input.finish()?;
+            policy::view_any(&call.viewer).await?;
             let project = scoped_project(&input).await?;
             let mut rows = Vec::new();
             for node in Box::pin(crate::tickets().categories().tree(project.as_ref())).await? {
@@ -1503,7 +1506,7 @@ async fn categories_store<U: ApiUser>(request: Request) -> laravel::Result<Respo
             input.reference_rules("default_assignee", false);
             input.rules("default_due_in", &["nullable", "string", "max:32"]);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_categories(&call.viewer).await?;
             let mut category = CategoryData::new(input.text("name").unwrap_or_else(|| "".into()));
             category.description = input.text("description");
             category.parent = input.integer("parent_id");
@@ -1527,6 +1530,7 @@ async fn categories_show<U: ApiUser>(Params(id): Params<String>, request: Reques
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
+            policy::view_any(&call.viewer).await?;
             let category = category_of(&id).await?;
             if !call.viewer.is_agent() && !category.is_active {
                 return Err(TicketsError::RecordNotFound {
@@ -1558,7 +1562,7 @@ async fn categories_update<U: ApiUser>(Params(id): Params<String>, request: Requ
             input.rules("default_assignee", &["sometimes", "nullable", "array:type,id"]);
             input.rules("default_due_in", &["sometimes", "nullable", "string", "max:32"]);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_categories(&call.viewer).await?;
             let category = category_of(&id).await?;
             let default_assignee = if input.sent("default_assignee") {
                 Some(resolve(Kind::Assignables, input.reference("default_assignee")).await?)
@@ -1596,7 +1600,7 @@ async fn categories_move<U: ApiUser>(Params(id): Params<String>, request: Reques
             input.rules("parent_id", &["present", "nullable", "integer", "min:1"]);
             input.rules("position", &["nullable", "integer", "min:0"]);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_categories(&call.viewer).await?;
             let category = category_of(&id).await?;
             let moved = Box::pin(crate::tickets().categories().move_to(
                 &category,
@@ -1620,7 +1624,7 @@ async fn categories_destroy<U: ApiUser>(Params(id): Params<String>, request: Req
             let mut input = Input::of(&request);
             input.rules("reassign_to", &["nullable", "integer", "min:1"]);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_categories(&call.viewer).await?;
             let category = category_of(&id).await?;
             Box::pin(
                 crate::tickets()
@@ -1737,6 +1741,7 @@ async fn admin_fields_index<U: ApiUser>(request: Request) -> laravel::Result<Res
             let mut input = Input::of(&request);
             scoped_rules(&mut input);
             let input = input.finish()?;
+            policy::view_any(&call.viewer).await?;
             let project = scoped_project(&input).await?;
             let mut query = TicketField::query()
                 .filter(TicketField::kept())
@@ -1792,7 +1797,7 @@ async fn admin_fields_store<U: ApiUser>(request: Request) -> laravel::Result<Res
             input.reference_rules("project", false);
             input.rules("category_id", &["nullable", "integer", "min:1"]);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_fields(&call.viewer).await?;
             let kind = input
                 .string("type")
                 .as_deref()
@@ -1823,6 +1828,7 @@ async fn admin_fields_show<U: ApiUser>(Params(id): Params<String>, request: Requ
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
+            policy::view_any(&call.viewer).await?;
             let field = field_of(&id).await?;
             if !call.viewer.is_agent() && (!field.is_active || !field.requester_visible) {
                 return Err(TicketsError::RecordNotFound {
@@ -1844,7 +1850,7 @@ async fn admin_fields_update<U: ApiUser>(Params(id): Params<String>, request: Re
             let mut input = Input::of(&request);
             field_rules(&mut input, true);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_fields(&call.viewer).await?;
             let field = field_of(&id).await?;
             let update = UpdateField {
                 label: input
@@ -1884,7 +1890,7 @@ async fn admin_fields_destroy<U: ApiUser>(Params(id): Params<String>, request: R
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_fields(&call.viewer).await?;
             let field = field_of(&id).await?;
             Box::pin(crate::tickets().fields().delete(&field)).await?;
             Ok(no_content())
@@ -1915,7 +1921,7 @@ async fn admin_tags_index<U: ApiUser>(request: Request) -> laravel::Result<Respo
             let mut input = Input::of(&request);
             scoped_rules(&mut input);
             let input = input.finish()?;
-            policy::view_tags(&call.viewer)?;
+            policy::view_tags(&call.viewer).await?;
             let project = scoped_project(&input).await?;
             let rows: Vec<Value> = Box::pin(crate::tickets().tags().all(project.as_ref()))
                 .await?
@@ -1937,7 +1943,7 @@ async fn admin_tags_store<U: ApiUser>(request: Request) -> laravel::Result<Respo
             input.rules("color", &["nullable", "string", "max:7"]);
             input.reference_rules("project", false);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_tags(&call.viewer).await?;
             let tag = TagData {
                 name: input.string("name").unwrap_or_default(),
                 color: input.string("color"),
@@ -1958,7 +1964,7 @@ async fn admin_tags_update<U: ApiUser>(Params(id): Params<String>, request: Requ
             input.rules("name", &["sometimes", "required", "string", "max:64"]);
             input.rules("color", &["sometimes", "nullable", "string", "max:7"]);
             let input = input.finish()?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_tags(&call.viewer).await?;
             let tag = tag_of(&id).await?;
             let update = UpdateTag {
                 name: input.sent("name").then(|| input.string("name").unwrap_or_default()),
@@ -1975,7 +1981,7 @@ async fn admin_tags_destroy<U: ApiUser>(Params(id): Params<String>, request: Req
     respond(
         async {
             let call = Call::new::<U>(&request).await?;
-            policy::administer(&call.viewer).await?;
+            policy::manage_tags(&call.viewer).await?;
             let tag = tag_of(&id).await?;
             Box::pin(crate::tickets().tags().delete(&tag)).await?;
             Ok(no_content())

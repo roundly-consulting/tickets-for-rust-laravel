@@ -1,171 +1,103 @@
-//! The PHP `TicketPolicy`: who may do what to a ticket through the API. A refusal is `403`
-//! (`forbidden`); a ticket the user may not see is `404` (`ticket_not_found`), so its existence
-//! never leaks.
+//! The API's permission checks: each asks the bound [`TicketPolicy`](crate::TicketPolicy) (the
+//! PHP Gate policy of the ticket model), [`DefaultTicketPolicy`](crate::DefaultTicketPolicy) when
+//! none is bound.
 
 use comments_for_rust_laravel::Comment;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
-use crate::authorization;
-use crate::config::TicketsConfig;
-use crate::enums::StatusCategory;
 use crate::error::TicketsError;
 use crate::models::Ticket;
+use crate::policy::bound;
 use crate::resources::Viewer;
-use crate::support::{comments, visibility};
 
-fn deny(allowed: bool) -> Result<(), TicketsError> {
-    if allowed { Ok(()) } else { Err(TicketsError::Forbidden) }
+pub(crate) async fn view_any(viewer: &Viewer) -> Result<(), TicketsError> {
+    bound().await.view_any(viewer).await
 }
 
-async fn holds(viewer: &Viewer, ability: &str) -> bool {
-    !viewer.guest && Box::pin(authorization::allows(ability, Some(&viewer.model))).await
-}
-
-/// The ticket is visible to the viewer, else `404`.
 pub(crate) async fn view(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
-    if Box::pin(visibility::can_view(Some(&viewer.model), ticket)).await {
-        Ok(())
-    } else {
-        Err(TicketsError::TicketNotFound {
-            reference: ticket.reference.clone(),
-        })
-    }
+    bound().await.view(viewer, ticket).await
 }
 
-/// Opens a ticket: self-service or an agent.
-pub(crate) fn create(viewer: &Viewer) -> Result<(), TicketsError> {
-    deny(TicketsConfig::current().self_service.0 || viewer.is_agent())
+pub(crate) async fn create(viewer: &Viewer) -> Result<(), TicketsError> {
+    bound().await.create(viewer).await
 }
 
-/// Changes the ticket's `attributes` (none: any of them).
 pub(crate) async fn update(viewer: &Viewer, ticket: &Ticket, attributes: &[&str]) -> Result<(), TicketsError> {
-    if viewer.is_agent_on(ticket).await {
-        return Ok(());
-    }
-    let unresolved = ticket.status_category().is_none_or(StatusCategory::is_unresolved);
-    if !visibility::is_requester(&viewer.model, ticket) || !unresolved {
-        return Err(TicketsError::Forbidden);
-    }
-    let can_edit = TicketsConfig::current().requester_can_edit.0;
-    if attributes.is_empty() {
-        if can_edit {
-            return Ok(());
-        }
-        let definitions = Box::pin(crate::tickets().for_ticket(ticket).fields().definitions()).await?;
-        return deny(definitions.values().any(|field| field.requester_editable));
-    }
-    let editable: &[&str] = if can_edit {
-        &["subject", "description", "fields"]
-    } else {
-        &["fields"]
-    };
-    deny(attributes.iter().all(|attribute| editable.contains(attribute)))
+    bound().await.update(viewer, ticket, attributes).await
 }
 
-/// Deletes or restores the ticket: an agent on it with the manage ability.
-pub(crate) async fn manage(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
-    let ability = TicketsConfig::current().ability_manage;
-    deny(viewer.is_agent_on(ticket).await && holds(viewer, &ability).await)
+pub(crate) async fn delete(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
+    bound().await.delete(viewer, ticket).await
 }
 
-/// Whether the requester side may run `transition` (any, with `None`).
-pub(crate) async fn requester_may(user: &ModelRef, ticket: &Ticket, transition: Option<&str>) -> bool {
-    let config = TicketsConfig::current();
-    let on_side = visibility::is_requester(user, ticket)
-        || (config.participants_can_transition.0
-            && config.watchers_can_view.0
-            && Box::pin(visibility::is_watcher(user, ticket)).await);
-    if !on_side {
-        return false;
-    }
-    let allowed = config.requester_transition_names().unwrap_or_default();
-    transition.map_or(!allowed.is_empty(), |name| {
-        allowed.iter().any(|allowed| allowed == name)
-    })
+pub(crate) async fn restore(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
+    bound().await.restore(viewer, ticket).await
 }
 
-/// Whether the viewer may run `transition` on the ticket.
-pub(crate) async fn may_transition(viewer: &Viewer, ticket: &Ticket, transition: Option<&str>) -> bool {
-    viewer.is_agent_on(ticket).await || requester_may(&viewer.model, ticket, transition).await
-}
-
-/// Runs `transition` on the ticket.
 pub(crate) async fn transition(viewer: &Viewer, ticket: &Ticket, transition: Option<&str>) -> Result<(), TicketsError> {
-    deny(may_transition(viewer, ticket, transition).await)
+    bound().await.transition(viewer, ticket, transition).await
 }
 
-/// Assigns the ticket (to `assignee`, when known).
 pub(crate) async fn assign(viewer: &Viewer, ticket: &Ticket, assignee: Option<&ModelRef>) -> Result<(), TicketsError> {
-    if !viewer.is_agent_on(ticket).await {
-        return Err(TicketsError::Forbidden);
-    }
-    if assignee.is_some_and(|assignee| viewer.is(assignee)) {
-        return Ok(());
-    }
-    let ability = TicketsConfig::current().ability_assign;
-    deny(holds(viewer, &ability).await)
+    bound().await.assign(viewer, ticket, assignee).await
 }
 
-/// Unassigns the ticket: its assignee, or an agent with the assign ability.
 pub(crate) async fn unassign(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
-    if !viewer.is_agent_on(ticket).await {
-        return Err(TicketsError::Forbidden);
-    }
-    let holds_it = ticket.assignee().is_some_and(|assignee| viewer.is(&assignee));
-    let ability = TicketsConfig::current().ability_assign;
-    deny(holds_it || holds(viewer, &ability).await)
+    bound().await.unassign(viewer, ticket).await
 }
 
-/// Replies on the ticket: anyone who sees it, while it isn't closed (`409`).
 pub(crate) async fn reply(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
-    view(viewer, ticket).await?;
-    if ticket.status_category() == Some(StatusCategory::Closed) {
-        return Err(TicketsError::Closed {
-            reference: ticket.reference.clone(),
-        });
-    }
-    Ok(())
+    bound().await.reply(viewer, ticket).await
 }
 
-/// Agent-only work on the ticket: notes, internal views, tags, links.
-pub(crate) async fn agent(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
-    deny(viewer.is_agent_on(ticket).await)
+pub(crate) async fn note(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
+    bound().await.note(viewer, ticket).await
 }
 
-/// Edits or deletes `comment`: an agent, or the author of a public reply.
-pub(crate) async fn comment(viewer: &Viewer, ticket: &Ticket, comment: &Comment) -> Result<(), TicketsError> {
-    if viewer.is_agent_on(ticket).await {
-        return Ok(());
-    }
-    let owns = !comments::is_internal(comment)
-        && comment.actor_type.as_deref() == Some(viewer.model.kind.as_str())
-        && comment.actor_id.is_some()
-        && comment.actor_id == crate::parties::int_key(&viewer.model.id)
-        && visibility::can_view(Some(&viewer.model), ticket).await;
-    deny(owns)
+pub(crate) async fn view_internal(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
+    bound().await.view_internal(viewer, ticket).await
 }
 
-/// Manages the ticket's watchers (`watcher`: the one added or removed).
-pub(crate) async fn watchers(viewer: &Viewer, ticket: &Ticket, watcher: Option<&ModelRef>) -> Result<(), TicketsError> {
-    if viewer.is_agent_on(ticket).await {
-        return Ok(());
-    }
-    deny(watcher.is_some_and(|watcher| viewer.is(watcher)) && visibility::can_view(Some(&viewer.model), ticket).await)
+pub(crate) async fn update_comment(viewer: &Viewer, ticket: &Ticket, comment: &Comment) -> Result<(), TicketsError> {
+    bound().await.update_comment(viewer, ticket, comment).await
 }
 
-/// Merges the ticket: an agent on it with the merge ability.
+pub(crate) async fn delete_comment(viewer: &Viewer, ticket: &Ticket, comment: &Comment) -> Result<(), TicketsError> {
+    bound().await.delete_comment(viewer, ticket, comment).await
+}
+
+pub(crate) async fn manage_watchers(
+    viewer: &Viewer,
+    ticket: &Ticket,
+    watcher: Option<&ModelRef>,
+) -> Result<(), TicketsError> {
+    bound().await.manage_watchers(viewer, ticket, watcher).await
+}
+
+pub(crate) async fn tag(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
+    bound().await.tag(viewer, ticket).await
+}
+
+pub(crate) async fn link(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
+    bound().await.link(viewer, ticket).await
+}
+
 pub(crate) async fn merge(viewer: &Viewer, ticket: &Ticket) -> Result<(), TicketsError> {
-    let ability = TicketsConfig::current().ability_merge;
-    deny(viewer.is_agent_on(ticket).await && holds(viewer, &ability).await)
+    bound().await.merge(viewer, ticket).await
 }
 
-/// Manages categories, fields and tags: the manage ability.
-pub(crate) async fn administer(viewer: &Viewer) -> Result<(), TicketsError> {
-    let ability = TicketsConfig::current().ability_manage;
-    deny(holds(viewer, &ability).await)
+pub(crate) async fn manage_categories(viewer: &Viewer) -> Result<(), TicketsError> {
+    bound().await.manage_categories(viewer).await
 }
 
-/// Lists the tags: agents.
-pub(crate) fn view_tags(viewer: &Viewer) -> Result<(), TicketsError> {
-    deny(viewer.is_agent())
+pub(crate) async fn manage_fields(viewer: &Viewer) -> Result<(), TicketsError> {
+    bound().await.manage_fields(viewer).await
+}
+
+pub(crate) async fn manage_tags(viewer: &Viewer) -> Result<(), TicketsError> {
+    bound().await.manage_tags(viewer).await
+}
+
+pub(crate) async fn view_tags(viewer: &Viewer) -> Result<(), TicketsError> {
+    bound().await.view_tags(viewer).await
 }

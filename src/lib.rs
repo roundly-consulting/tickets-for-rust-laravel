@@ -25,6 +25,7 @@ pub mod models;
 pub mod notifications;
 mod operation;
 pub mod parties;
+mod policy;
 mod priorities;
 mod provider;
 pub mod resources;
@@ -54,9 +55,10 @@ pub use package_toolkit_for_rust_laravel::async_trait;
 /// Host references, as the API takes them.
 pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 pub use parties::{TicketAssignee, TicketParty, TicketProject};
+pub use policy::{DefaultTicketPolicy, TicketPolicy};
 pub use priorities::{Priorities, Priority};
 pub use provider::TicketsServiceProvider;
-pub use support::actor::acting_as;
+pub use support::actor::{ActorFromAuth, acting_as};
 pub use support::durations::Duration;
 pub use support::fields::FieldDefinition;
 
