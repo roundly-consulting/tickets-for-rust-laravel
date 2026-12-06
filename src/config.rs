@@ -174,7 +174,7 @@ impl GuestField {
 
 /// The shipped guest fields: a display `name`, an identifying `email` (mail) and `phone` (SMS).
 #[must_use]
-pub fn default_guest_fields() -> Vec<GuestField> {
+pub(crate) fn default_guest_fields() -> Vec<GuestField> {
     vec![
         GuestField::new("name", GuestFieldType::String)
             .rules(["required", "string", "max:120"])
@@ -580,7 +580,7 @@ impl TicketsConfig {
             return Ok(laravel::time::tz::TimeZone::UTC);
         }
         laravel::time::tz::TimeZone::get(name).map_err(|_| {
-            invalid(
+            ConfigError::invalid(
                 "app.timezone",
                 name,
                 "an IANA time zone such as UTC or Europe/Bratislava",
@@ -755,6 +755,18 @@ impl TicketsConfig {
     /// A value outside 1–1000.
     pub fn max_link_depth(&self) -> Result<usize, ConfigError> {
         ranged("links.max_depth", &self.links_max_depth, 1, 1000).map(|d| usize::try_from(d).unwrap_or(50))
+    }
+
+    /// The disk ticket attachments are stored on: `TICKETS_ATTACHMENTS_DISK`, `local` when
+    /// blank (the PHP default).
+    #[must_use]
+    pub fn disk(&self) -> String {
+        let disk = self.attachments_disk.trim();
+        if disk.is_empty() {
+            "local".to_owned()
+        } else {
+            disk.to_owned()
+        }
     }
 
     /// The attachment bucket.

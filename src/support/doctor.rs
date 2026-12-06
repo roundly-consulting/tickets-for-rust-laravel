@@ -122,7 +122,7 @@ async fn authorization(config: &TicketsConfig) -> Vec<DoctorCheck> {
         config.ability_manage.clone(),
     ];
     let list = abilities.join(", ");
-    let bound = laravel::resolve::<dyn crate::authorization::TicketsGate>()
+    let bound = package_toolkit_for_rust_laravel::app::resolve::<dyn crate::authorization::TicketsGate>()
         .await
         .is_ok();
     vec![if bound {
@@ -147,12 +147,7 @@ async fn authorization(config: &TicketsConfig) -> Vec<DoctorCheck> {
 /// media-library's signed stream route: with that route off and a disk that mints none, every
 /// attachment URL the API renders fails.
 async fn attachments(config: &TicketsConfig) -> Vec<DoctorCheck> {
-    let disk = config.attachments_disk.trim().to_owned();
-    let disk = if disk.is_empty() {
-        config.bucket().unwrap_or_default()
-    } else {
-        disk
-    };
+    let disk = config.disk();
     let mut checks = vec![if disk == "public" {
         check(
             "attachments",
@@ -238,7 +233,7 @@ fn guest_links_unavailable(config: &TicketsConfig) -> bool {
 /// [`TicketsGate`](crate::TicketsGate): without one, the served API refuses every agent), whether
 /// it is served, and whether the default guest-link generator can mint a link at all.
 async fn api(config: &TicketsConfig) -> Vec<DoctorCheck> {
-    let gate = laravel::resolve::<dyn crate::authorization::TicketsGate>()
+    let gate = package_toolkit_for_rust_laravel::app::resolve::<dyn crate::authorization::TicketsGate>()
         .await
         .is_ok();
     let mut checks = vec![

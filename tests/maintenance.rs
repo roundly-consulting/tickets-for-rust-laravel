@@ -215,3 +215,26 @@ async fn the_doctor_warns_about_the_public_disk(app: Application) -> laravel::Re
     assert_eq!(status_of(&report, "api", "policy"), "ok", "{report}");
     Ok(())
 }
+
+fn blank_disk() -> Application {
+    doctored("  ", true)
+}
+
+// A blank TICKETS_ATTACHMENTS_DISK is the PHP default, `local`: not a disk named after the bucket.
+#[laravel::test(app = blank_disk)]
+async fn a_blank_attachments_disk_is_local(app: Application) -> laravel::Result<()> {
+    let report = report(&app).await;
+    let disk = report["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|check| check["section"] == "attachments" && check["code"] == "disk")
+        .map_or_else(String::new, ToString::to_string);
+    assert!(disk.contains("[local]"), "{disk}");
+    let config = tickets_for_rust_laravel::TicketsConfig {
+        attachments_disk: " ".to_owned(),
+        ..Default::default()
+    };
+    assert_eq!(config.disk(), "local");
+    Ok(())
+}
