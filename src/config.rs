@@ -407,9 +407,9 @@ pub struct TicketsConfig {
     #[env("TICKETS_ACTIVITY", default = Flag(true))]
     pub activity: Flag,
 
-    /// Attribute a call without an actor to the user [`acting_as`](crate::acting_as) scoped
-    /// (`TICKETS_ACTOR_FROM_AUTH`). Rust has no request-wide authenticated user outside a
-    /// handler, so the host scopes it; the API passes its user explicitly.
+    /// Attribute a call without an actor to the request's authenticated user (the
+    /// [`ActorFromAuth`](crate::ActorFromAuth) middleware) or the user [`acting_as`](crate::acting_as)
+    /// scoped (`TICKETS_ACTOR_FROM_AUTH`). The package's API passes its user explicitly.
     #[env("TICKETS_ACTOR_FROM_AUTH", default = Flag(true))]
     pub actor_from_auth: Flag,
 
