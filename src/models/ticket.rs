@@ -10,7 +10,8 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 
 use crate::config::TicketsConfig;
-use crate::enums::{StatusCategory, TicketStatus};
+use crate::enums::StatusCategory;
+use crate::lifecycle::TicketState;
 
 /// A ticket. Its `status` belongs to the lifecycle package (the `status` lifecycle); its custom
 /// field values to the attributes package; its conversation to the comments package; its files
@@ -128,16 +129,17 @@ impl Ticket {
         pair(self.project_type.as_ref(), self.project_id)
     }
 
-    /// The shipped status, if the state is one.
+    /// The state in the ticket lifecycle in use (a host lifecycle's own states too), or `None`
+    /// before the ticket has one.
     #[must_use]
-    pub fn state(&self) -> Option<TicketStatus> {
-        self.status.as_deref().and_then(TicketStatus::parse)
+    pub fn state(&self) -> Option<TicketState> {
+        self.status.as_deref().and_then(TicketState::of)
     }
 
-    /// The status category.
+    /// The status category of the state, in the ticket lifecycle in use.
     #[must_use]
     pub fn status_category(&self) -> Option<StatusCategory> {
-        self.state().map(TicketStatus::category)
+        crate::lifecycle::category(self.status.as_deref())
     }
 
     /// The meta value at the dotted `path` (`None` for the whole map when `path` is `None`).
@@ -226,7 +228,7 @@ impl HasMedia for Ticket {
     fn register_media_buckets_with(buckets: &mut MediaBuckets, config: &Config) {
         let settings = config.get::<TicketsConfig>().cloned().unwrap_or_default();
         // The settings were checked when the application booted; a bad value reads its default.
-        let disk = settings.attachments_disk.clone();
+        let disk = settings.disk();
         let mut bucket = MediaBucket::new(settings.bucket().unwrap_or_else(|_| "attachments".to_owned()))
             .with_visibility(Visibility::Private)
             .use_disk(disk.clone())

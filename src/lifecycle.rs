@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, LazyLock, RwLock};
 
+use enums_for_rust_laravel::Helpers as _;
 use lifecycle_for_rust_laravel::definition::CompiledDefinition;
 use lifecycle_for_rust_laravel::definition::Ttl;
 use lifecycle_for_rust_laravel::{Definition, Interval, LifecycleBuilder};
@@ -31,9 +32,86 @@ pub trait TicketLifecycleDefinition: Definition {
     fn category(&self, state: &str) -> Option<StatusCategory> {
         TicketLifecycle::category(state)
     }
+
+    /// The colour of the stored state `state` in the API's `status` (the PHP state enum's
+    /// `HasColor`), or `None`. The label is the lifecycle's own state label.
+    fn color(&self, state: &str) -> Option<String> {
+        TicketStatus::parse(state)
+            .and_then(|status| status.color())
+            .map(str::to_owned)
+    }
 }
 
 impl TicketLifecycleDefinition for TicketLifecycle {}
+
+/// A state of the ticket lifecycle in use (the PHP `Contracts\TicketState`): the stored value
+/// and its status category, which is all the package logic reads of a state. With the shipped
+/// lifecycle it is a [`TicketStatus`]; with a host lifecycle, one of the host's states.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TicketState {
+    value: String,
+    category: StatusCategory,
+}
+
+impl TicketState {
+    /// The stored state `value` in the lifecycle in use, or `None` when it has no status category
+    /// there (it is not one of its states).
+    #[must_use]
+    pub fn of(value: &str) -> Option<Self> {
+        definition().category(value).map(|category| Self {
+            value: value.to_owned(),
+            category,
+        })
+    }
+
+    /// The stored value.
+    #[must_use]
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    /// The status category.
+    #[must_use]
+    pub const fn category(&self) -> StatusCategory {
+        self.category
+    }
+
+    /// The shipped status, when the state is one.
+    #[must_use]
+    pub fn status(&self) -> Option<TicketStatus> {
+        TicketStatus::parse(&self.value)
+    }
+
+    /// The lifecycle's label of the state (the key itself when it declares none).
+    #[must_use]
+    pub fn label(&self) -> String {
+        compiled().map_or_else(|| self.value.clone(), |compiled| compiled.state_label(&self.value))
+    }
+
+    /// The colour [`TicketLifecycleDefinition::color`] gives the state.
+    #[must_use]
+    pub fn color(&self) -> Option<String> {
+        definition().color(&self.value)
+    }
+
+    /// Whether the ticket is still being worked on.
+    #[must_use]
+    pub const fn is_unresolved(&self) -> bool {
+        self.category.is_unresolved()
+    }
+}
+
+impl std::fmt::Display for TicketState {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.value)
+    }
+}
+
+impl PartialEq<TicketStatus> for TicketState {
+    fn eq(&self, other: &TicketStatus) -> bool {
+        self.value == other.as_str()
+    }
+}
 
 /// The lifecycle in use and its compiled form.
 struct Active {

@@ -12,8 +12,9 @@ use serde_json::{Map, Value, json};
 use translatable_for_rust_laravel::Translations;
 
 use crate::data::TicketLinkView;
-use crate::enums::{TicketChannel, TicketStatus};
+use crate::enums::TicketChannel;
 use crate::error::TicketsError;
+use crate::lifecycle::TicketState;
 use crate::models::{Ticket, TicketActivity, TicketCategory, TicketField, TicketGuest, TicketTag};
 use crate::parties::{self, Kind};
 use crate::priorities::Priorities;
@@ -154,12 +155,12 @@ pub fn state(value: Option<&str>) -> Value {
     let Some(value) = value else {
         return Value::Null;
     };
-    match TicketStatus::parse(value) {
-        Some(status) => json!({
+    match TicketState::of(value) {
+        Some(state) => json!({
             "value": value,
-            "label": status.label(),
-            "category": crate::lifecycle::category(Some(value)).map(super::enums::StatusCategory::as_str),
-            "color": status.color(),
+            "label": state.label(),
+            "category": state.category().as_str(),
+            "color": state.color(),
         }),
         None => json!({"value": value, "label": value, "category": null, "color": null}),
     }

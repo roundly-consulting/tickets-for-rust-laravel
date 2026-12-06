@@ -8,9 +8,10 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 use super::parts::{TicketAttachments, TicketFields, TicketLinks, TicketTags, TicketWatchers};
 use super::perform;
 use crate::data::{MergeResult, ReplyData, Requester, TransitionData, UpdateTicket};
-use crate::enums::{ActivityVisibility, TicketStatus};
+use crate::enums::ActivityVisibility;
 use crate::error::TicketsError;
 use crate::lifecycle::TicketLifecycle;
+use crate::lifecycle::TicketState;
 use crate::models::{Ticket, TicketActivity};
 use crate::operation::{Acting, Operation};
 use crate::support::{actor, comments, start};
@@ -309,14 +310,14 @@ impl TicketHandle {
         Ok(available)
     }
 
-    /// The current status.
+    /// The current state of the ticket lifecycle in use.
     ///
     /// # Errors
     ///
-    /// [`TicketsError::Framework`] when the stored state is not a ticket status.
-    pub async fn status(&self) -> Result<TicketStatus, TicketsError> {
+    /// [`TicketsError::Framework`] when the stored state is not a state of that lifecycle.
+    pub async fn status(&self) -> Result<TicketState, TicketsError> {
         let state = self.lifecycle().state().await?;
-        TicketStatus::parse(&state).ok_or_else(|| {
+        TicketState::of(&state).ok_or_else(|| {
             TicketsError::Framework(laravel::Error::msg(crate::error::message(
                 "lifecycle.state_not_ticket_state",
                 &[("state", &state)],
