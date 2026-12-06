@@ -140,10 +140,14 @@ pub(crate) fn integer(value: &Value) -> Option<i64> {
     match value {
         Value::Number(number) => number.as_i64(),
         Value::String(text) => {
+            // FILTER_VALIDATE_INT: blanks around, an optional sign, no leading zero.
+            let text = text.trim_matches([' ', '\t', '\n', '\r', '\x0b', '\0']);
             let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
-            (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
-                .then(|| text.parse().ok())
-                .flatten()
+            (!digits.is_empty()
+                && digits.bytes().all(|byte| byte.is_ascii_digit())
+                && (digits == "0" || !digits.starts_with('0')))
+            .then(|| text.parse().ok())
+            .flatten()
         }
         _ => None,
     }
@@ -559,6 +563,13 @@ mod tests {
     fn scalars_read_as_laravel_reads_them() {
         assert_eq!(integer(&json!("12")), Some(12));
         assert_eq!(integer(&json!("1.5")), None);
+        // PHP's FILTER_VALIDATE_INT: surrounding blanks and a sign are fine, a leading zero is not.
+        for (text, read) in [("+5", Some(5)), ("-0", Some(0)), (" 5\n", Some(5)), ("0", Some(0))] {
+            assert_eq!(integer(&json!(text)), read, "{text}");
+        }
+        for text in ["05", "-05", "00", "", "+", "9223372036854775808"] {
+            assert_eq!(integer(&json!(text)), None, "{text}");
+        }
         assert_eq!(boolean(&json!("true")), Some(true));
         assert_eq!(boolean(&json!(2)), None);
         assert!(is_locale("en") && is_locale("pt_BR") && !is_locale("EN") && !is_locale("e"));

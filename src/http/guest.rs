@@ -97,6 +97,11 @@ fn invalid() -> TicketsError {
     }
 }
 
+/// The guest id of a link, canonical only (`"5"`; never `"05"` or `"+5"`).
+fn guest_key(text: &str) -> Option<i64> {
+    package_toolkit_for_rust_laravel::reference::parse_int_key(text)
+}
+
 /// The verified link of the request (the PHP `EnsureGuestTicketAccess::links`).
 async fn link(request: &Request, reference: &str) -> Result<Link, TicketsError> {
     let query = query_values(request.uri().query().unwrap_or_default());
@@ -111,7 +116,7 @@ async fn link(request: &Request, reference: &str) -> Result<Link, TicketsError> 
     if ticket.guest_access_version.to_string() != version {
         return Err(invalid());
     }
-    let guest_id: i64 = guest.parse().map_err(|_| invalid())?;
+    let guest_id = guest_key(&guest).ok_or_else(invalid)?;
     if !crate::support::guests::is_recipient(&ticket, guest_id).await? {
         return Err(invalid());
     }
@@ -240,7 +245,7 @@ pub async fn transition(
             input.rules("payload", &["nullable", "array"]);
             let input = input.finish()?;
             let guest = guest_ref(&link.guest);
-            if !super::policy::requester_may(&guest, &link.ticket, Some(&name)).await {
+            if !super::rules::requester_may(&guest, &link.ticket, Some(&name)).await {
                 return Err(TicketsError::AccessDenied {
                     key_message: "conversation.not_a_participant",
                     reference: link.ticket.reference.clone(),
@@ -348,5 +353,13 @@ mod tests {
     fn uuids_follow_the_route_pattern() {
         assert!(is_uuid("0190a6e2-7c3b-7f00-8000-000000000001"));
         assert!(!is_uuid("0190a6e2_7c3b-7f00-8000-000000000001") && !is_uuid("x"));
+    }
+
+    #[test]
+    fn a_link_names_its_guest_canonically() {
+        assert_eq!(guest_key("5"), Some(5));
+        for spelling in ["05", "+5", " 5", "-5", ""] {
+            assert_eq!(guest_key(spelling), None, "{spelling}");
+        }
     }
 }
