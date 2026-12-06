@@ -32,7 +32,20 @@ Requires Rust 1.99 and Laravel Rust 0.2.
 
 ```bash
 cargo add tickets-for-rust-laravel
+cargo add lifecycle-for-rust-laravel
+cargo add comments-for-rust-laravel
+cargo add approvals-for-rust-laravel
+cargo add likes-for-rust-laravel
+cargo add reports-for-rust-laravel
+cargo add attributes-for-rust-laravel
+cargo add media-library-for-rust-laravel
+cargo add query-builder-for-rust-laravel
 ```
+
+Your app adds those crates' providers too (comments brings approvals, likes and reports along).
+The crate's `sqlite`, `postgres` and `mysql` features are for its standalone builds, tests and
+docs.rs only: your app's own `laravel-rust` driver feature (`database-postgres`, `database-mysql`
+or `database-sqlite`) completes the build.
 
 ## Usage
 

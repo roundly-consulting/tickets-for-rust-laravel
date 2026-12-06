@@ -85,7 +85,16 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - A host swaps the ticket lifecycle with `TicketsServiceProvider::lifecycle` and the
   `TicketLifecycleDefinition` trait (the PHP `tickets.lifecycle`): automations, status
   categories, scopes and the due-date sweep follow it, and the boot checks it
-  (`validate_lifecycle`).
+  (`validate_lifecycle`). Every status read follows it too: `Ticket::state()` and
+  `TicketHandle::status()` return a `TicketState` (value, category, label, colour), and
+  `status_category()` / `is_*()` read the host's categories, so the policy, merge, reply
+  automations, guest links, revoke-on-close and the overdue send-time check honour host states.
+- `TicketsConfig::disk()`: a blank `TICKETS_ATTACHMENTS_DISK` is `local`, as in PHP.
+- The crate re-exports `ModelRef`, `RefKey`, `async_trait` and `Helpers` (and `TicketSequence`, the one model it missed), so hosts don't add the
+  toolkit or the enums crate for them.
+- Outside a running application the API answers `NoApplication` instead of panicking.
+- Host keys are read canonically: `parties::int_key`, route keys and the fake's filters refuse
+  `"05"`, `"+5"` and `" 5"`, so one row never answers to many spellings.
 - `TicketFactory` gains the PHP factory's states: `requested_by`, `assigned_to`, `in_project`
   and `in_status`.
 - `tickets:doctor` checks for real: `api/policy` errors when the API is served without a
