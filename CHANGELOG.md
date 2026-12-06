@@ -22,9 +22,17 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   assignees and projects.
 - JSON resources without class names, the index filters and sorts, and the opt-in JSON API with
   guest links (`TicketsServiceProvider::api::<User>()`, `TICKETS_ROUTES=on`).
+- `TicketPolicy`: the API's permission rules as a trait whose methods default to the shipped
+  `DefaultTicketPolicy`; bind one to replace single rules (the PHP policy class swap), and ask the
+  same rules from host code with `tickets().policy()`.
+- `ActorFromAuth::<User>` route middleware: the request's signed-in user acts in every tickets
+  call without `by(..)` (the PHP `tickets.actor.from_auth` and `actor.guard`).
 
 ### Fixed
 
+- An API `integer` field (`category_id`, `parent_id`, `position`, …) reads as PHP's
+  `FILTER_VALIDATE_INT`: `"05"` is refused, surrounding blanks are fine. A signed guest link
+  names its guest by the canonical key only.
 - A query key nested past 64 levels is dropped (query-builder's bounded parser) instead of
   overflowing the worker's stack and aborting the process.
 - A list that fails its `max` skips its item rules, and `distinct` runs in one pass.

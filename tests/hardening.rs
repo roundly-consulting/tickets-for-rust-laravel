@@ -288,7 +288,15 @@ async fn out_of_range_durations_are_refused(app: Application) -> laravel::Result
     assert!(config.validate().is_err());
     let mut config = TicketsConfig::current();
     config.app_timezone = "Mars/Olympus".to_owned();
-    assert!(config.validate().is_err());
+    // The framework's own setting: named `app.timezone`, not under `tickets.`.
+    let error = config
+        .validate()
+        .err()
+        .map_or_else(String::new, |error| error.to_string());
+    assert!(
+        error.contains("app.timezone") && !error.contains("tickets.app"),
+        "{error}"
+    );
     Ok(())
 }
 
