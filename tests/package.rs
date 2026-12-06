@@ -24,3 +24,12 @@ fn every_language_has_the_same_lines() {
 fn the_manager_reaches_every_action() {
     testing_for_rust_laravel::api::assert_manager_reaches_every_action(DIR, ACTIONS);
 }
+
+// Outside a running application the API answers an error instead of panicking.
+#[tokio::test]
+async fn the_api_outside_an_app_is_an_error() {
+    let manager = tickets_for_rust_laravel::tickets();
+    assert!(manager.find("SUP-1", false).await.is_err());
+    assert!(manager.categories().make("Hardware").create().await.is_err());
+    assert!(manager.tags().all(None).await.is_err());
+}

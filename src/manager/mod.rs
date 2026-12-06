@@ -36,9 +36,16 @@ impl TicketsApi for TicketsManager {
     }
 }
 
+/// `Ok` inside a running application; outside one, the API answers
+/// [`NoApplication`](package_toolkit_for_rust_laravel::app::NoApplication) instead of panicking.
+pub(crate) fn running() -> Result<(), TicketsError> {
+    Ok(package_toolkit_for_rust_laravel::app::ensure_running("tickets()")?)
+}
+
 /// Runs `operation` through the bound API (the fake, when one is bound).
 pub(crate) async fn perform(operation: Operation) -> Result<Outcome, TicketsError> {
-    match laravel::resolve::<dyn TicketsApi>().await {
+    running()?;
+    match package_toolkit_for_rust_laravel::app::resolve::<dyn TicketsApi>().await {
         Ok(api) => api.perform(operation).await,
         Err(_) => Box::pin(dispatch::run(operation)).await,
     }
@@ -66,6 +73,7 @@ impl TicketsManager {
     ///
     /// A database error.
     pub async fn find(&self, reference: &str, with_trashed: bool) -> Result<Option<Ticket>, TicketsError> {
+        running()?;
         let mut query = Ticket::query().filter(Ticket::reference.eq(reference.to_owned()));
         if !with_trashed {
             query = query.filter(Ticket::kept());

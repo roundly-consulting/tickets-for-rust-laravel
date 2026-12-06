@@ -114,26 +114,32 @@ async fn category_of(ticket: &Ticket) -> Result<Option<TicketCategory>, TicketsE
 
 /// The bound assignment strategy (the category default by default).
 pub(crate) async fn assignment_strategy() -> Arc<dyn AssignmentStrategy> {
-    laravel::resolve::<dyn AssignmentStrategy>().await.map_or_else(
-        |_| Arc::new(CategoryDefaultStrategy) as Arc<dyn AssignmentStrategy>,
-        Arc::from,
-    )
+    package_toolkit_for_rust_laravel::app::resolve::<dyn AssignmentStrategy>()
+        .await
+        .map_or_else(
+            |_| Arc::new(CategoryDefaultStrategy) as Arc<dyn AssignmentStrategy>,
+            Arc::from,
+        )
 }
 
 /// The bound due-date resolver.
 pub(crate) async fn due_date_resolver() -> Arc<dyn DueDateResolver> {
-    laravel::resolve::<dyn DueDateResolver>().await.map_or_else(
-        |_| Arc::new(CategoryDueDateResolver) as Arc<dyn DueDateResolver>,
-        Arc::from,
-    )
+    package_toolkit_for_rust_laravel::app::resolve::<dyn DueDateResolver>()
+        .await
+        .map_or_else(
+            |_| Arc::new(CategoryDueDateResolver) as Arc<dyn DueDateResolver>,
+            Arc::from,
+        )
 }
 
 /// The bound conversation lock.
 pub(crate) async fn conversation_lock() -> Arc<dyn ConversationLock> {
-    laravel::resolve::<dyn ConversationLock>().await.map_or_else(
-        |_| Arc::new(CommentsConversationLock) as Arc<dyn ConversationLock>,
-        Arc::from,
-    )
+    package_toolkit_for_rust_laravel::app::resolve::<dyn ConversationLock>()
+        .await
+        .map_or_else(
+            |_| Arc::new(CommentsConversationLock) as Arc<dyn ConversationLock>,
+            Arc::from,
+        )
 }
 
 /// The default generator: a temporary signed URL to the guest route
@@ -175,8 +181,10 @@ fn ref_key(reference: &ModelRef) -> String {
 
 /// The bound guest-link generator (the signed guest route by default).
 pub(crate) async fn guest_link_generator() -> Arc<dyn GuestLinkGenerator> {
-    laravel::resolve::<dyn GuestLinkGenerator>().await.map_or_else(
-        |_| Arc::new(SignedRouteLinkGenerator) as Arc<dyn GuestLinkGenerator>,
-        Arc::from,
-    )
+    package_toolkit_for_rust_laravel::app::resolve::<dyn GuestLinkGenerator>()
+        .await
+        .map_or_else(
+            |_| Arc::new(SignedRouteLinkGenerator) as Arc<dyn GuestLinkGenerator>,
+            Arc::from,
+        )
 }

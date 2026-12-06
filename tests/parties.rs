@@ -91,6 +91,10 @@ async fn trait_defaults_and_a_watcher_list_apply(app: Application) -> laravel::R
     assert_eq!(parties::int_key(&RefKey::String("4x".into())), None);
     assert_eq!(parties::int_key(&RefKey::String(String::new())), None);
     assert_eq!(parties::int_key(&RefKey::Int(7)), Some(7));
+    // Only the canonical spelling names a row: one row never answers to many keys.
+    for spelling in ["05", "+5", " 5", "-5"] {
+        assert_eq!(parties::int_key(&RefKey::String(spelling.into())), None, "{spelling}");
+    }
     assert_eq!(Kind::Watchables.as_str(), "watchables");
 
     // Watchers come from the separate list only.

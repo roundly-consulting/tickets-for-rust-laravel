@@ -5,9 +5,10 @@ mod common;
 use laravel::testing::prelude::*;
 use serde_json::json;
 use tickets_for_rust_laravel::enums::FieldType;
-use tickets_for_rust_laravel::models::TicketSequence;
+// Every model is re-exported at the crate root.
 use tickets_for_rust_laravel::{
-    Ticket, TicketActivity, TicketCategory, TicketField, TicketGuest, TicketLink, TicketTag, TicketWatcher, tickets,
+    Ticket, TicketActivity, TicketCategory, TicketField, TicketGuest, TicketLink, TicketSequence, TicketTag,
+    TicketWatcher, tickets,
 };
 
 use common::r;

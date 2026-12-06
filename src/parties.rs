@@ -496,19 +496,11 @@ pub(crate) fn map(kind: Kind) -> BTreeMap<String, Arc<dyn PartyType>> {
     }
 }
 
-/// An untrusted key as a bigint key: an integer, or text of 1–18 digits (`"05"` is 5).
+/// An untrusted key as a bigint key: an integer, or text spelling one canonically (`"5"`; never
+/// `"05"`, `"+5"` or `" 5"`, so one row never answers to many spellings).
 #[must_use]
 pub fn int_key(key: &RefKey) -> Option<i64> {
-    match key {
-        RefKey::Int(id) => Some(*id),
-        RefKey::String(text) => {
-            if text.is_empty() || text.len() > 18 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-                None
-            } else {
-                text.parse().ok()
-            }
-        }
-    }
+    key.as_int()
 }
 
 /// The host row an `{alias, key}` pair names (the PHP `MorphAliases::resolve`).

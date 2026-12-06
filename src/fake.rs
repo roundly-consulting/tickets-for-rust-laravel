@@ -827,7 +827,7 @@ impl TicketsFake {
     }
 }
 
-/// Whether two references name the same row ("05" and "5" do).
+/// Whether two references name the same row (`5` and `"5"` do).
 fn same(left: &ModelRef, right: &ModelRef) -> bool {
-    left.kind == right.kind && crate::parties::int_key(&left.id) == crate::parties::int_key(&right.id)
+    left.kind == right.kind && (left.id == right.id || left.int_key().is_some_and(|id| right.int_key() == Some(id)))
 }

@@ -10,7 +10,6 @@
 use std::sync::Arc;
 
 use comments_for_rust_laravel::{Comment, CommentStatus};
-use enums_for_rust_laravel::Helpers as _;
 use laravel::mail::{Mailable, Message};
 use laravel::model::Model;
 use laravel::queue::{Queueable, job};
@@ -144,7 +143,7 @@ impl TicketNotifier for MailTicketNotifier {
 }
 
 async fn notifier() -> Arc<dyn TicketNotifier> {
-    match laravel::resolve::<dyn TicketNotifier>().await {
+    match package_toolkit_for_rust_laravel::app::resolve::<dyn TicketNotifier>().await {
         Ok(bound) => Arc::from(bound),
         Err(_) => Arc::new(MailTicketNotifier),
     }

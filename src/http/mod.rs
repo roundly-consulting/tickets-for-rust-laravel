@@ -261,7 +261,12 @@ fn not_found() -> TicketsError {
     TicketsError::Framework(laravel::abort(laravel::http::StatusCode::NOT_FOUND))
 }
 
+/// A record key in a route: canonical digits only (`5`, never `05`).
 fn is_key(text: &str) -> bool {
+    package_toolkit_for_rust_laravel::reference::parse_int_key(text).is_some()
+}
+
+fn is_digits(text: &str) -> bool {
     !text.is_empty() && text.len() <= 18 && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
@@ -273,7 +278,7 @@ fn is_reference(text: &str) -> bool {
     head_chars.next().is_some_and(|first| first.is_ascii_uppercase())
         && head.len() <= 10
         && head_chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-        && is_key(tail)
+        && is_digits(tail)
 }
 
 fn is_transition_name(text: &str) -> bool {
@@ -979,7 +984,7 @@ async fn message_of(ticket: &Ticket, id: &str, viewer: &Viewer) -> Result<Commen
         comment: id.to_owned(),
         reference: ticket.reference.clone(),
     };
-    let key: i64 = id.parse().map_err(|_| missing())?;
+    let key = package_toolkit_for_rust_laravel::reference::parse_int_key(id).ok_or_else(missing)?;
     let comment = Box::pin(crate::tickets().for_ticket(ticket).thread(true))
         .await?
         .into_iter()
@@ -1274,7 +1279,7 @@ async fn links_destroy<U: ApiUser>(
                 id: link.clone(),
                 reference: ticket.reference.clone(),
             };
-            let key: i64 = link.parse().map_err(|_| missing())?;
+            let key = package_toolkit_for_rust_laravel::reference::parse_int_key(&link).ok_or_else(missing)?;
             let row = TicketLink::query()
                 .filter(TicketLink::id.eq(key))
                 .filter(TicketLink::ticket_id.eq(ticket.id) | TicketLink::related_ticket_id.eq(ticket.id))
@@ -1459,7 +1464,7 @@ async fn category_of(id: &str) -> Result<TicketCategory, TicketsError> {
     if !is_key(id) {
         return Err(not_found());
     }
-    let key: i64 = id.parse().map_err(|_| missing())?;
+    let key = package_toolkit_for_rust_laravel::reference::parse_int_key(id).ok_or_else(missing)?;
     crate::tickets().categories().find(key).await?.ok_or_else(missing)
 }
 
@@ -1640,7 +1645,7 @@ async fn field_of(id: &str) -> Result<TicketField, TicketsError> {
     if !is_key(id) {
         return Err(not_found());
     }
-    let key: i64 = id.parse().map_err(|_| missing())?;
+    let key = package_toolkit_for_rust_laravel::reference::parse_int_key(id).ok_or_else(missing)?;
     crate::tickets().fields().find(key).await?.ok_or_else(missing)
 }
 
@@ -1899,7 +1904,7 @@ async fn tag_of(id: &str) -> Result<TicketTag, TicketsError> {
     if !is_key(id) {
         return Err(not_found());
     }
-    let key: i64 = id.parse().map_err(|_| missing())?;
+    let key = package_toolkit_for_rust_laravel::reference::parse_int_key(id).ok_or_else(missing)?;
     crate::tickets().tags().find(key).await?.ok_or_else(missing)
 }
 
@@ -1988,6 +1993,6 @@ mod tests {
         assert!(is_reference("TCK-12") && is_reference("A1-1"));
         assert!(!is_reference("tck-1") && !is_reference("TCK-") && !is_reference("ABCDEFGHIJK-1"));
         assert!(is_transition_name("start") && !is_transition_name("Start") && !is_transition_name(""));
-        assert!(is_key("05") && !is_key("5a"));
+        assert!(is_key("5") && !is_key("05") && !is_key("+5") && !is_key(" 5") && !is_key("5a"));
     }
 }

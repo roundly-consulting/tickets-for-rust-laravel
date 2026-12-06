@@ -60,12 +60,15 @@ impl AgentScope for UnrestrictedAgentScope {
 
 /// The bound gate, if any.
 pub(crate) async fn gate() -> Option<Arc<dyn TicketsGate>> {
-    laravel::resolve::<dyn TicketsGate>().await.ok().map(Arc::from)
+    package_toolkit_for_rust_laravel::app::resolve::<dyn TicketsGate>()
+        .await
+        .ok()
+        .map(Arc::from)
 }
 
 /// The bound agent scope (the unrestricted one by default).
 pub(crate) async fn agent_scope() -> Arc<dyn AgentScope> {
-    match laravel::resolve::<dyn AgentScope>().await {
+    match package_toolkit_for_rust_laravel::app::resolve::<dyn AgentScope>().await {
         Ok(scope) => Arc::from(scope),
         Err(_) => Arc::new(UnrestrictedAgentScope),
     }

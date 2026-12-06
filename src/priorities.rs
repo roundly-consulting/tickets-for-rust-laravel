@@ -89,7 +89,7 @@ impl Priorities {
 
     /// The set the application registered (the shipped one when none is).
     pub async fn current() -> Self {
-        match laravel::resolve::<Self>().await {
+        match package_toolkit_for_rust_laravel::app::resolve::<Self>().await {
             Ok(priorities) => (*priorities).clone(),
             Err(_) => Self::shipped(),
         }

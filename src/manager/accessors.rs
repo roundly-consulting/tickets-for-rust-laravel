@@ -129,6 +129,7 @@ impl Categories {
     ///
     /// A database error.
     pub async fn find(&self, id: i64) -> Result<Option<TicketCategory>, TicketsError> {
+        crate::manager::running()?;
         Ok(TicketCategory::query()
             .filter(TicketCategory::id.eq(id))
             .filter(TicketCategory::kept())
@@ -142,6 +143,7 @@ impl Categories {
     ///
     /// A database error or a bad project key.
     pub async fn tree(&self, project: Option<&ModelRef>) -> Result<Vec<CategoryNode>, TicketsError> {
+        crate::manager::running()?;
         let (kind, id) = references::morph(project)?;
         let scope = visible_in(kind.as_deref(), id);
         let all = TicketCategory::query()
@@ -242,6 +244,7 @@ impl Fields {
     ///
     /// A database error.
     pub async fn find(&self, id: i64) -> Result<Option<TicketField>, TicketsError> {
+        crate::manager::running()?;
         Ok(TicketField::query()
             .filter(TicketField::id.eq(id))
             .filter(TicketField::kept())
@@ -260,6 +263,7 @@ impl Fields {
         key: &str,
         project: Option<&ModelRef>,
     ) -> Result<Option<TicketField>, TicketsError> {
+        crate::manager::running()?;
         let (kind, id) = references::morph(project)?;
         let scope = visible_in(kind.as_deref(), id);
         let found = TicketField::query()
@@ -277,6 +281,7 @@ impl Fields {
     ///
     /// A database error.
     pub async fn for_ticket(&self, ticket: &Ticket) -> Result<IndexMap<String, FieldDefinition>, TicketsError> {
+        crate::manager::running()?;
         Box::pin(fields::for_ticket(ticket)).await
     }
 
@@ -290,6 +295,7 @@ impl Fields {
         category: &TicketCategory,
         project: Option<&ModelRef>,
     ) -> Result<IndexMap<String, FieldDefinition>, TicketsError> {
+        crate::manager::running()?;
         let (kind, id) = match project {
             Some(project) => references::morph(Some(project))?,
             None => (category.project_type.clone(), category.project_id),
@@ -413,6 +419,7 @@ impl Tags {
     ///
     /// A database error.
     pub async fn find(&self, id: i64) -> Result<Option<TicketTag>, TicketsError> {
+        crate::manager::running()?;
         Ok(TicketTag::query()
             .filter(TicketTag::id.eq(id))
             .filter(TicketTag::kept())
@@ -431,6 +438,7 @@ impl Tags {
         slug: &str,
         project: Option<&ModelRef>,
     ) -> Result<Option<TicketTag>, TicketsError> {
+        crate::manager::running()?;
         let (kind, id) = references::morph(project)?;
         let scope = visible_in(kind.as_deref(), id);
         let found = TicketTag::query()
@@ -448,6 +456,7 @@ impl Tags {
     ///
     /// A database error or a bad project key.
     pub async fn all(&self, project: Option<&ModelRef>) -> Result<Vec<TicketTag>, TicketsError> {
+        crate::manager::running()?;
         let (kind, id) = references::morph(project)?;
         let scope = visible_in(kind.as_deref(), id);
         Ok(TicketTag::query()
@@ -479,6 +488,7 @@ impl Guests {
     ///
     /// A bad guest-field configuration or a database error.
     pub async fn find(&self, fields: &GuestData) -> Result<Option<TicketGuest>, TicketsError> {
+        crate::manager::running()?;
         let definitions = guests::fields()?;
         let values: IndexMap<String, serde_json::Value> = fields
             .fields

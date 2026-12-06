@@ -5,10 +5,9 @@ mod common;
 use std::sync::Arc;
 
 use laravel::testing::prelude::*;
-use package_toolkit_for_rust_laravel::reference::ModelRef;
 use tickets_for_rust_laravel::data::ReplyData;
 use tickets_for_rust_laravel::enums::TicketStatus;
-use tickets_for_rust_laravel::{TicketsApi, TicketsFake, tickets};
+use tickets_for_rust_laravel::{ModelRef, TicketsApi, TicketsFake, tickets};
 
 #[laravel::test(app = common::create)]
 async fn the_readme_example_works(app: Application) -> laravel::Result<()> {

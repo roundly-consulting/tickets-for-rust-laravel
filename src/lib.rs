@@ -35,17 +35,24 @@ pub use authorization::{AgentScope, TicketsGate, UnrestrictedAgentScope};
 pub use config::{Flag, GuestField, GuestFieldType, Normalize, TicketsConfig};
 pub use contract::TicketsApi;
 pub use contracts::{AssignmentStrategy, ConversationLock, DueDateResolver, GuestLinkGenerator};
+/// `label()`, `color()` and `to_options()` on the package's enums.
+pub use enums_for_rust_laravel::Helpers;
 pub use error::TicketsError;
 pub use fake::{RecordedOperation, TicketsFake};
-pub use lifecycle::{TicketLifecycle, TicketLifecycleDefinition, validate_lifecycle};
+pub use lifecycle::{TicketLifecycle, TicketLifecycleDefinition, TicketState, validate_lifecycle};
 pub use manager::{
     Categories, CategoryBuilder, CategoryNode, FieldBuilder, Fields, Guests, ProjectTickets, Tags, TicketAttachments,
     TicketBuilder, TicketFields, TicketHandle, TicketLinks, TicketTags, TicketWatchers, TicketsManager, tickets,
 };
 pub use models::{
-    Ticket, TicketActivity, TicketCategory, TicketField, TicketGuest, TicketLink, TicketTag, TicketWatcher,
+    Ticket, TicketActivity, TicketCategory, TicketField, TicketGuest, TicketLink, TicketSequence, TicketTag,
+    TicketWatcher,
 };
 pub use operation::{Acting, Operation, Outcome};
+/// For hosts implementing the package's contracts (`TicketsGate`, `AgentScope`, …).
+pub use package_toolkit_for_rust_laravel::async_trait;
+/// Host references, as the API takes them.
+pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 pub use parties::{TicketAssignee, TicketParty, TicketProject};
 pub use priorities::{Priorities, Priority};
 pub use provider::TicketsServiceProvider;
