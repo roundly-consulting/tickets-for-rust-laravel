@@ -8,8 +8,8 @@ use crate::data::Requester;
 use crate::enums::ActivityType;
 use crate::error::TicketsError;
 use crate::events::TicketRequesterChanged;
+use crate::keys;
 use crate::models::{Ticket, TicketGuest, TicketWatcher};
-use crate::parties::int_key;
 use crate::support::{access, activity, actor, locks, outbox};
 
 use super::create_ticket::requester_ref;
@@ -50,7 +50,7 @@ pub(crate) async fn store(
     system: bool,
 ) -> Result<(), TicketsError> {
     let to = Box::pin(requester_ref(requester)).await?;
-    let to_id = int_key(&to.id).unwrap_or_default();
+    let to_id = keys::host_key(&to)?;
     let from = ticket.requester();
     if from.kind == to.kind && ticket.requester_id == to_id {
         return Ok(());
@@ -69,7 +69,7 @@ pub(crate) async fn store(
         None,
     )
     .await?;
-    if let Some(from_id) = int_key(&from.id) {
+    if let Some(from_id) = keys::host(&from.id) {
         db::table(<TicketWatcher as Model>::META.table)
             .filter(db::col("ticket_id").eq(ticket.id))
             .filter(db::col("watcher_type").eq(from.kind.clone()))

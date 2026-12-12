@@ -9,7 +9,6 @@ use crate::enums::{ActivityType, LinkType};
 use crate::error::TicketsError;
 use crate::events::TicketLinked;
 use crate::models::{Ticket, TicketLink};
-use crate::parties::int_key;
 use crate::support::{activity, actor, links, locks, outbox};
 
 /// Links two tickets (the PHP `LinkTicketsAction`): a symmetric link is stored once; a parent
@@ -49,7 +48,7 @@ impl LinkTickets {
                 Box::pin(locks::advisory(locks::LINKS)).await?;
             }
             let locked = Box::pin(locks::tickets_in_order(&[ticket.id, related.id])).await?;
-            let find = |id: i64| locked.iter().find(|row| row.id == id).cloned();
+            let find = |id: crate::keys::TicketId| locked.iter().find(|row| row.id == id).cloned();
             let (Some(ticket), Some(related)) = (find(ticket.id), find(related.id)) else {
                 return Err(invalid("link.self", kind, ""));
             };
@@ -79,7 +78,7 @@ impl LinkTickets {
                 related_ticket_id: to.id,
                 kind: kind,
                 created_by_type: by.as_ref().map(|by| by.kind.clone()),
-                created_by_id: by.as_ref().and_then(|by| int_key(&by.id)),
+                created_by_id: by.as_ref().map(crate::keys::host_key).transpose()?,
                 created_at: Some(crate::support::dates::now()),
             })
             .await?;

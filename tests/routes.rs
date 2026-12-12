@@ -1,6 +1,14 @@
 //! How the API is mounted: prefix and guest switch from the application's settings, stateless
 //! guest routes, link-bound attachment URLs and per-user throttles (wave 6b A6, A20, A21, A22).
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 mod common;
 
 use laravel::auth::RequestGuard;

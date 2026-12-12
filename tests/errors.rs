@@ -1,5 +1,13 @@
 //! Every error's code, status and translated message (the PHP exception renderers' `code`).
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(clippy::unused_async)]
 
 mod common;

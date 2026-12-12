@@ -34,7 +34,7 @@ pub(crate) fn channel(channel: Option<&str>) -> Result<String, TicketsError> {
 pub(crate) async fn category(
     id: i64,
     project_type: Option<&str>,
-    project_id: Option<i64>,
+    project_id: Option<crate::keys::HostKey>,
 ) -> Result<TicketCategory, TicketsError> {
     let category = Box::pin(super::tree::resolve(id)).await?;
     if category.trashed() || !category.is_active {

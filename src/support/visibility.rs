@@ -8,8 +8,8 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::authorization;
 use crate::config::TicketsConfig;
+use crate::keys;
 use crate::models::{Ticket, TicketWatcher};
-use crate::parties::int_key;
 
 /// Whether `user` may see the ticket.
 pub(crate) async fn can_view(user: Option<&ModelRef>, ticket: &Ticket) -> bool {
@@ -32,12 +32,12 @@ pub(crate) async fn is_agent_for(user: Option<&ModelRef>, ticket: &Ticket) -> bo
 
 /// Whether `user` requested the ticket.
 pub(crate) fn is_requester(user: &ModelRef, ticket: &Ticket) -> bool {
-    ticket.requester_type == user.kind && int_key(&user.id) == Some(ticket.requester_id)
+    ticket.requester_type == user.kind && keys::host(&user.id) == Some(ticket.requester_id)
 }
 
 /// Whether `user` watches the ticket.
 pub(crate) async fn is_watcher(user: &ModelRef, ticket: &Ticket) -> bool {
-    let Some(id) = int_key(&user.id) else {
+    let Some(id) = keys::host(&user.id) else {
         return false;
     };
     TicketWatcher::query()
@@ -62,7 +62,7 @@ pub(crate) async fn constrain(user: &ModelRef) -> Condition {
                 .unwrap_or_else(|| db::all(Vec::<Condition>::new())),
         );
     }
-    let Some(id) = int_key(&user.id) else {
+    let Some(id) = keys::host(&user.id) else {
         return db::any(branches);
     };
     branches.push(Ticket::requester_type.eq(user.kind.clone()) & Ticket::requester_id.eq(id));

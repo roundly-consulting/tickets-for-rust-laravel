@@ -31,8 +31,19 @@ pub(crate) async fn checks() -> Vec<DoctorCheck> {
         // Laravel Rust reads every key from the environment with its default: nothing a
         // published file could leave unset.
         check("config", "keys", message("config_ok", &[]), "ok"),
-        check("keys", "alignment", message("keys_ok", &[("type", "bigint")]), "ok"),
     ];
+    let comments = laravel::config()
+        .get::<comments_for_rust_laravel::CommentsConfig>()
+        .is_some();
+    checks.push(match config.validate_key_alignment(comments) {
+        Ok(()) => check(
+            "keys",
+            "alignment",
+            message("keys_ok", &[("type", crate::keys::host_key_type())]),
+            "ok",
+        ),
+        Err(error) => check("keys", "alignment", error.to_string(), "error"),
+    });
     if let Err(error) = config.validate() {
         checks.push(check("config", "values", error.to_string(), "error"));
     }

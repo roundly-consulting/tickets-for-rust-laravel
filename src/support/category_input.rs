@@ -4,7 +4,7 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::data::Text;
 use crate::error::TicketsError;
-use crate::parties::{self, int_key};
+use crate::parties;
 use crate::priorities::Priorities;
 
 use super::durations::Duration;
@@ -49,7 +49,9 @@ pub(crate) async fn priority(value: Option<&str>) -> Result<Option<String>, Tick
 }
 
 /// The default assignee's `(type, key)`: a registered assignee type.
-pub(crate) fn assignee(assignee: Option<&ModelRef>) -> Result<(Option<String>, Option<i64>), TicketsError> {
+pub(crate) fn assignee(
+    assignee: Option<&ModelRef>,
+) -> Result<(Option<String>, Option<crate::keys::HostKey>), TicketsError> {
     let Some(assignee) = assignee else {
         return Ok((None, None));
     };
@@ -60,7 +62,7 @@ pub(crate) fn assignee(assignee: Option<&ModelRef>) -> Result<(Option<String>, O
     if parties::type_of(parties::Kind::Assignables, &assignee.kind).is_none() {
         return Err(not_an_assignee());
     }
-    let key = int_key(&assignee.id).ok_or_else(not_an_assignee)?;
+    let key = crate::keys::host(&assignee.id).ok_or_else(not_an_assignee)?;
     Ok((Some(assignee.kind.clone()), Some(key)))
 }
 

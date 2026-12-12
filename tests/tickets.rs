@@ -1,5 +1,13 @@
 //! Ticket updates (each column, the host's metadata) and blockers that hold a start.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(clippy::field_reassign_with_default)]
 
 mod common;

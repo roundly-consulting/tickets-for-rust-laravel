@@ -15,7 +15,7 @@ use query_builder_for_rust_laravel::{
 use crate::enums::{FieldType, StatusCategory};
 use crate::error::{TicketsError, message};
 use crate::models::{Ticket, TicketField};
-use crate::parties::{self, Kind, int_key};
+use crate::parties::{self, Kind};
 use crate::resources::Viewer;
 use crate::scopes;
 use crate::support::{dates, visibility};
@@ -260,10 +260,10 @@ async fn morph(kind: Kind, value: &str) -> Result<Option<ModelRef>, TicketsError
     };
     let types = parties::map(kind);
     let party = types.get(alias).ok_or_else(|| unknown(alias))?;
-    let Some(id) = int_key(&RefKey::String(key.to_owned())) else {
-        return Ok(None);
-    };
-    Ok(party.find(id).await?.map(|found| found.reference()))
+    Ok(party
+        .find(&RefKey::String(key.to_owned()))
+        .await?
+        .map(|found| found.reference()))
 }
 
 fn date(name: &str, value: &FilterInput, upper: bool) -> Result<Condition, TicketsError> {

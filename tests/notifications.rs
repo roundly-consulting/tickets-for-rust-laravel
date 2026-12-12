@@ -1,6 +1,14 @@
 //! Notifications delivered for real (the queue runs them in line): who gets which, through the
 //! default mail notifier and through a host notifier.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(clippy::too_many_lines)]
 
 mod common;

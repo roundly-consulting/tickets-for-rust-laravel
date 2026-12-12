@@ -51,6 +51,26 @@ mysql = [
     "translatable-for-rust-laravel/mysql",
 ]
 
+## Host models (requesters, assignees, projects, watchers, actors) keyed by UUID
+## (`TICKETS_KEY_TYPE=uuid`) instead of an integer. Lifecycle's actors take the same type.
+uuid-keys = ["lifecycle-for-rust-laravel/uuid-actor-keys"]
+## Host models keyed by ULID (`TICKETS_KEY_TYPE=ulid`).
+ulid-keys = ["lifecycle-for-rust-laravel/ulid-actor-keys"]
+## Tickets and guests keyed by a version 7 UUID (`TICKETS_PRIMARY_KEY_TYPE=uuid`) instead of an
+## auto-incrementing integer. Lifecycle's subjects, attribute owners and comments take the same
+## type.
+uuid-ids = [
+    "lifecycle-for-rust-laravel/uuid-keys",
+    "attributes-for-rust-laravel/uuid-keys",
+    "comments-for-rust-laravel/uuid-keys",
+]
+## Tickets and guests keyed by a ULID (`TICKETS_PRIMARY_KEY_TYPE=ulid`).
+ulid-ids = [
+    "lifecycle-for-rust-laravel/ulid-keys",
+    "attributes-for-rust-laravel/ulid-keys",
+    "comments-for-rust-laravel/ulid-keys",
+]
+
 [package.metadata.docs.rs]
 features = ["sqlite"]
 

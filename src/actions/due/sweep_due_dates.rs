@@ -40,7 +40,9 @@ impl SweepDueDates {
     ///
     /// # Errors
     ///
-    /// A database error or a bad `TICKETS_DUE_SOON_WINDOW` / skip list.
+    /// A database error, a bad `TICKETS_DUE_SOON_WINDOW` / skip list, or a page that doesn't move
+    /// past the walk's cursor (lower-case ULIDs a PHP host wrote: ULID keys must be stored upper
+    /// case).
     pub async fn execute(&self) -> Result<SweepResult, TicketsError> {
         let now = dates::now();
         let overdue = Box::pin(sweep(Flag::Overdue, now, None)).await?;
@@ -66,12 +68,14 @@ async fn sweep(flag: Flag, now: Timestamp, until: Option<Timestamp>) -> Result<u
     }
     let states = crate::lifecycle::states_in(&categories);
     let mut flagged = 0;
-    let mut after = 0_i64;
+    let mut after: Option<crate::keys::TicketId> = None;
     loop {
         let mut query = Ticket::query()
             .filter(Ticket::kept())
-            .filter(Ticket::status.is_in(states.clone()))
-            .filter(Ticket::id.gt(after));
+            .filter(Ticket::status.is_in(states.clone()));
+        if let Some(after) = after {
+            query = query.filter(Ticket::id.gt(after));
+        }
         query = match (flag, until) {
             (Flag::Overdue, _) => query
                 .filter(Ticket::due_at.lt(now))
@@ -86,7 +90,8 @@ async fn sweep(flag: Flag, now: Timestamp, until: Option<Timestamp>) -> Result<u
         let Some(last) = tickets.last() else {
             break;
         };
-        after = last.id;
+        crate::keys::advanced("tickets", after.as_ref(), tickets.iter().map(|ticket| &ticket.id))?;
+        after = Some(last.id);
         for ticket in tickets {
             if Box::pin(raise(ticket, flag, now)).await? {
                 flagged += 1;

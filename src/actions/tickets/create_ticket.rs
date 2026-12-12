@@ -9,8 +9,9 @@ use crate::data::{CreateTicket as CreateTicketData, Requester};
 use crate::enums::{ActivityType, Automation};
 use crate::error::{TicketsError, message};
 use crate::events::{TicketAssigned, TicketCreated};
+use crate::keys;
 use crate::models::{Ticket, TicketGuest};
-use crate::parties::{self, int_key};
+use crate::parties;
 use crate::support::{activity, actor, automation, fields, guests, input, locks, outbox, references, tagging, watch};
 
 use super::super::attachments::add_attachment;
@@ -60,7 +61,7 @@ impl CreateTicket {
                 Some(priority) => Box::pin(input::priority(priority)).await?,
                 None => Box::pin(input::default_priority(category.as_ref())).await?,
             };
-            let requester_id = int_key(&requester.id).unwrap_or_default();
+            let requester_id = keys::host_key(&requester)?;
             // Tags first: names take the `lock:tags` advisory row, which comes before every other
             // row this transaction locks.
             let tags = if data.tags.is_empty() {
@@ -210,15 +211,18 @@ pub(crate) async fn requester_ref(requester: &Requester) -> Result<ModelRef, Tic
                 .execute(guest.clone())
                 .await
                 .map_err(|error| guests::rekey(error, "guest"))?;
-            Ok(ModelRef::new(<TicketGuest as Model>::META.morph, resolved.id))
+            Ok(ModelRef::new(
+                <TicketGuest as Model>::META.morph,
+                keys::ticket_ref(&resolved.id),
+            ))
         }
         Requester::Party(party) => {
-            let id = int_key(&party.id).ok_or_else(|| TicketsError::UnknownAlias {
+            let id = keys::host(&party.id).ok_or_else(|| TicketsError::UnknownAlias {
                 kind: "requesters".to_owned(),
                 alias: party.kind.clone(),
                 key: Some(party.id.to_string()),
             })?;
-            Ok(ModelRef::new(party.kind.clone(), id))
+            Ok(ModelRef::new(party.kind.clone(), keys::host_ref(&id)))
         }
     }
 }
@@ -255,7 +259,7 @@ async fn apply_assignee_and_due_date(
     if let Some(assignee) = &assignee {
         update!(ticket {
             assignee_type: Some(assignee.kind.clone()),
-            assignee_id: int_key(&assignee.id),
+            assignee_id: Some(keys::host_key(assignee)?),
             assigned_at: Some(now),
         })
         .await?;

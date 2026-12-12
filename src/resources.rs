@@ -80,7 +80,10 @@ impl Viewer {
     /// Whether `reference` is the viewer.
     #[must_use]
     pub fn is(&self, reference: &ModelRef) -> bool {
-        reference.kind == self.model.kind && parties::int_key(&reference.id) == parties::int_key(&self.model.id)
+        reference.kind == self.model.kind && {
+            let canonical = crate::keys::ref_json(&reference.id);
+            !canonical.is_null() && canonical == crate::keys::ref_json(&self.model.id)
+        }
     }
 }
 
@@ -107,13 +110,13 @@ pub async fn person(reference: Option<&ModelRef>, viewer: &Viewer, agent: bool) 
     if agent {
         let mut data = Map::new();
         data.insert("type".to_owned(), json!(alias));
-        data.insert("id".to_owned(), json!(parties::int_key(&reference.id)));
+        data.insert("id".to_owned(), crate::keys::ref_json(&reference.id));
         data.insert(
             "name".to_owned(),
             json!(Box::pin(parties::display_name(reference)).await),
         );
         if guest
-            && let Some(id) = parties::int_key(&reference.id)
+            && let Some(id) = crate::keys::ticket(&reference.id)
             && let Ok(Some(row)) = TicketGuest::query().filter(TicketGuest::kept()).find(id).await
         {
             data.insert("guest".to_owned(), Box::pin(guest_fields(&row)).await);
@@ -139,11 +142,11 @@ pub async fn requester(reference: &ModelRef, viewer: &Viewer, agent: bool) -> Va
 
 /// A project: its alias and key.
 #[must_use]
-pub fn project(kind: Option<&str>, id: Option<i64>) -> Value {
+pub fn project(kind: Option<&str>, id: Option<crate::HostKey>) -> Value {
     match (kind, id) {
         (Some(kind), Some(id)) => {
-            let reference = ModelRef::new(kind.to_owned(), id);
-            json!({"type": parties::alias_for(Kind::Projects, &reference), "id": id})
+            let reference = ModelRef::new(kind.to_owned(), crate::keys::host_ref(&id));
+            json!({"type": parties::alias_for(Kind::Projects, &reference), "id": crate::keys::host_json(&id)})
         }
         _ => Value::Null,
     }

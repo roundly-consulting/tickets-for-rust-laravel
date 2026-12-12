@@ -57,7 +57,7 @@ pub(crate) fn slug(name: &str) -> String {
 }
 
 /// The condition keeping tags of the scope (`None`: global tags).
-pub(crate) fn in_scope(project_type: Option<&str>, project_id: Option<i64>) -> Condition {
+pub(crate) fn in_scope(project_type: Option<&str>, project_id: Option<crate::keys::HostKey>) -> Condition {
     match (project_type, project_id) {
         (Some(kind), Some(id)) => TicketTag::project_type.eq(kind.to_owned()) & TicketTag::project_id.eq(id),
         _ => TicketTag::project_type.is_null(),
@@ -72,7 +72,7 @@ pub(crate) fn in_scope(project_type: Option<&str>, project_id: Option<i64>) -> C
 pub(crate) async fn find(
     name: &str,
     project_type: Option<&str>,
-    project_id: Option<i64>,
+    project_id: Option<crate::keys::HostKey>,
 ) -> Result<Option<TicketTag>, TicketsError> {
     Ok(TicketTag::query()
         .filter(in_scope(project_type, project_id))
@@ -83,6 +83,6 @@ pub(crate) async fn find(
 }
 
 /// Whether the tag may be put on the ticket: global, or of the ticket's project.
-pub(crate) fn fits(tag: &TicketTag, scope: (Option<&str>, Option<i64>)) -> bool {
+pub(crate) fn fits(tag: &TicketTag, scope: (Option<&str>, Option<crate::keys::HostKey>)) -> bool {
     tag.project_type.is_none() || (tag.project_type.as_deref() == scope.0 && tag.project_id == scope.1)
 }

@@ -1,6 +1,14 @@
 //! Host parties: the trait defaults, a separate watcher list and the alias helpers. The alias
 //! registry is process-wide, so this file holds one application only.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(missing_docs)]
 
 mod common;

@@ -1,6 +1,14 @@
 //! The manager's whole surface through the fake (the PHP twin's feature tests): every operation
 //! runs for real, is recorded, and is asserted; then the console commands and the doctor.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(clippy::too_many_lines, clippy::field_reassign_with_default)]
 
 mod common;

@@ -15,7 +15,7 @@ pub struct TicketCategory {
     /// The project's morph name.
     pub project_type: Option<String>,
     /// The project's key.
-    pub project_id: Option<i64>,
+    pub project_id: Option<crate::keys::HostKey>,
     /// The name, per locale.
     pub name: Translations,
     /// The description, per locale.
@@ -28,7 +28,7 @@ pub struct TicketCategory {
     /// The default assignee's morph name.
     pub default_assignee_type: Option<String>,
     /// The default assignee's key.
-    pub default_assignee_id: Option<i64>,
+    pub default_assignee_id: Option<crate::keys::HostKey>,
     /// The due offset of a new ticket (an ISO-8601 duration).
     pub default_due_in: Option<String>,
     /// The position among its siblings.
@@ -62,7 +62,7 @@ impl TicketCategory {
     #[must_use]
     pub fn project(&self) -> Option<ModelRef> {
         match (&self.project_type, self.project_id) {
-            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), id)),
+            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), crate::keys::host_ref(&id))),
             _ => None,
         }
     }
@@ -71,7 +71,7 @@ impl TicketCategory {
     #[must_use]
     pub fn default_assignee(&self) -> Option<ModelRef> {
         match (&self.default_assignee_type, self.default_assignee_id) {
-            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), id)),
+            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), crate::keys::host_ref(&id))),
             _ => None,
         }
     }

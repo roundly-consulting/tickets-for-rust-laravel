@@ -60,7 +60,7 @@ pub(crate) async fn advisory(name: &str) -> Result<(), TicketsError> {
 
 /// Locks the ticket row `FOR UPDATE` and returns its stored state. A trashed ticket is refused
 /// unless `allow_trashed`.
-pub(crate) async fn ticket(id: i64, allow_trashed: bool) -> Result<Ticket, TicketsError> {
+pub(crate) async fn ticket(id: crate::keys::TicketId, allow_trashed: bool) -> Result<Ticket, TicketsError> {
     let stored = Ticket::query()
         .filter(Ticket::id.eq(id))
         .lock_for_update()
@@ -79,7 +79,7 @@ pub(crate) async fn ticket(id: i64, allow_trashed: bool) -> Result<Ticket, Ticke
 
 /// Locks several tickets in key order, so two actions locking the same pair queue instead of
 /// deadlocking.
-pub(crate) async fn tickets_in_order(ids: &[i64]) -> Result<Vec<Ticket>, TicketsError> {
+pub(crate) async fn tickets_in_order(ids: &[crate::keys::TicketId]) -> Result<Vec<Ticket>, TicketsError> {
     let mut sorted = ids.to_vec();
     sorted.sort_unstable();
     sorted.dedup();

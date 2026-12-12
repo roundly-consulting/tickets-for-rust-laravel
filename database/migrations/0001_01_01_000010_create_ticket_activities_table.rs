@@ -6,10 +6,10 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("ticket_activities", |table| {
             table.id();
-            table.foreign_id("ticket_id");
+            crate::keys::ticket_column(table, "ticket_id");
             table.foreign("ticket_id").references("tickets", "id").cascade_on_delete();
             table.string("type").length(48);
-            table.nullable_morphs("actor");
+            crate::keys::host_morphs(table, "actor", true);
             table.boolean("is_system").default("0");
             table.string("visibility").length(16);
             table.jsonb("properties").nullable();

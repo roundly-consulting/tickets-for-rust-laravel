@@ -12,13 +12,12 @@ use crate::error::TicketsError;
 use crate::events::{TicketClosed, TicketReopened, TicketResolved, TicketStatusChanged};
 use crate::lifecycle::category;
 use crate::models::Ticket;
-use crate::parties::int_key;
 
 async fn ticket_of(subject: &ModelRef, lifecycle: &str) -> Result<Option<Ticket>, TicketsError> {
     if subject.kind != <Ticket as laravel::model::Model>::META.morph || lifecycle != "status" {
         return Ok(None);
     }
-    let Some(id) = int_key(&subject.id) else {
+    let Some(id) = crate::keys::ticket(&subject.id) else {
         return Ok(None);
     };
     Ok(Ticket::query().find(id).await?)

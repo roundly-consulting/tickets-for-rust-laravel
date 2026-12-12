@@ -156,7 +156,7 @@ pub(crate) async fn assert_default(
 
 /// The fields a key would collide with: a global key collides everywhere, a project key with
 /// the global ones and the project's.
-fn same_scope(project_type: Option<&str>, project_id: Option<i64>) -> Option<Condition> {
+fn same_scope(project_type: Option<&str>, project_id: Option<crate::keys::HostKey>) -> Option<Condition> {
     match (project_type, project_id) {
         (Some(kind), Some(id)) => Some(
             TicketField::project_type.is_null()
@@ -170,7 +170,7 @@ fn same_scope(project_type: Option<&str>, project_id: Option<i64>) -> Option<Con
 pub(crate) async fn assert_key_free(
     key: &str,
     project_type: Option<&str>,
-    project_id: Option<i64>,
+    project_id: Option<crate::keys::HostKey>,
     except: Option<i64>,
 ) -> Result<(), TicketsError> {
     let mut taken = TicketField::query()
@@ -192,7 +192,7 @@ pub(crate) async fn assert_key_free(
 pub(crate) fn tickets_with_value(
     key: &str,
     project_type: Option<&str>,
-    project_id: Option<i64>,
+    project_id: Option<crate::keys::HostKey>,
     value: Option<&str>,
 ) -> laravel::db::Builder {
     let mut values = db::table(<Attribute as Model>::META.table)
@@ -216,7 +216,7 @@ pub(crate) fn tickets_with_value(
 pub(crate) async fn assert_no_kept_values(
     key: &str,
     project_type: Option<&str>,
-    project_id: Option<i64>,
+    project_id: Option<crate::keys::HostKey>,
 ) -> Result<(), TicketsError> {
     let mut trashed = TicketField::query()
         .filter(TicketField::key.eq(key.to_owned()))

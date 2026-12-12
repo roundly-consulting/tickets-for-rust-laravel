@@ -6,7 +6,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("ticket_tags", |table| {
             table.id();
-            table.nullable_morphs("project");
+            crate::keys::host_morphs(table, "project", true);
             table.string("name").length(64);
             table.string("slug").length(80);
             table.string("color").length(7).nullable();

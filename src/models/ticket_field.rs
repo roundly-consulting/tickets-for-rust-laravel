@@ -27,7 +27,7 @@ pub struct TicketField {
     /// The project's morph name.
     pub project_type: Option<String>,
     /// The project's key.
-    pub project_id: Option<i64>,
+    pub project_id: Option<crate::keys::HostKey>,
     /// The category it applies under.
     pub category_id: Option<i64>,
     /// The field key (`serial`).
@@ -88,7 +88,7 @@ impl TicketField {
     #[must_use]
     pub fn project(&self) -> Option<ModelRef> {
         match (&self.project_type, self.project_id) {
-            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), id)),
+            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), crate::keys::host_ref(&id))),
             _ => None,
         }
     }

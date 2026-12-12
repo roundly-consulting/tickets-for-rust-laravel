@@ -5,7 +5,7 @@ use laravel::db::AnyTransaction;
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("tickets", |table| {
-            table.id();
+            crate::keys::ticket_primary_key(table);
             table.string("reference").length(32).unique();
             table.big_integer("number").unsigned();
             table.string("sequence_scope").length(191);
@@ -14,10 +14,10 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("status").length(64).nullable().index();
             table.string("priority").length(32).index();
             table.foreign_id("category_id").nullable().references("ticket_categories").null_on_delete();
-            table.morphs("requester");
-            table.nullable_morphs("assignee");
+            crate::keys::host_morphs(table, "requester", false);
+            crate::keys::host_morphs(table, "assignee", true);
             table.timestamp("assigned_at").nullable();
-            table.nullable_morphs("project");
+            crate::keys::host_morphs(table, "project", true);
             table.string("channel").length(32);
             table.timestamp("due_at").nullable().index();
             table.timestamp("due_soon_notified_at").nullable();
@@ -26,7 +26,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.timestamp("resolved_at").nullable();
             table.timestamp("closed_at").nullable();
             table.timestamp("last_activity_at").nullable().index();
-            table.foreign_id("merged_into_id").nullable().index();
+            crate::keys::ticket_column(table, "merged_into_id").nullable().index();
             table.foreign("merged_into_id").references("tickets", "id").null_on_delete();
             table.integer("guest_access_version").unsigned().default("1");
             table.jsonb("meta").nullable();

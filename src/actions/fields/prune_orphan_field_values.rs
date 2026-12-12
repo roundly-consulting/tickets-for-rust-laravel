@@ -17,27 +17,27 @@ impl PruneOrphanFieldValues {
     ///
     /// # Errors
     ///
-    /// A database error.
+    /// A database error, or [`TicketsError::InvalidConfiguration`] when a page doesn't move past
+    /// the walk's cursor (lower-case ULIDs a PHP host wrote: ULID keys must be stored upper case).
     pub async fn execute(&self, dry_run: bool, chunk: u64) -> Result<u64, TicketsError> {
         let chunk = chunk.max(1);
         let mut pruned = 0;
-        let mut after = 0_i64;
+        let mut after: Option<crate::keys::TicketId> = None;
         loop {
             let owners = laravel::db::table(<Attribute as Model>::META.table)
                 .select(["owner_id"])
                 .filter(laravel::db::col("owner_type").eq(<Ticket as Model>::META.morph))
                 .filter(laravel::db::col("deleted_at").is_null());
-            let tickets = Ticket::query()
-                .filter(Ticket::id.is_in(owners))
-                .filter(Ticket::id.gt(after))
-                .order_by(Ticket::id.asc())
-                .limit(chunk)
-                .get()
-                .await?;
+            let mut query = Ticket::query().filter(Ticket::id.is_in(owners));
+            if let Some(after) = after {
+                query = query.filter(Ticket::id.gt(after));
+            }
+            let tickets = query.order_by(Ticket::id.asc()).limit(chunk).get().await?;
             let Some(last) = tickets.last() else {
                 break;
             };
-            after = last.id;
+            crate::keys::advanced("tickets", after.as_ref(), tickets.iter().map(|ticket| &ticket.id))?;
+            after = Some(last.id);
             for ticket in &tickets {
                 pruned += Box::pin(prune(ticket, dry_run)).await?;
             }

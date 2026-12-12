@@ -25,7 +25,7 @@ pub struct CategoryNode {
 }
 
 /// The global rows, plus the project's when one is given.
-fn visible_in(project_type: Option<&str>, project_id: Option<i64>) -> Condition {
+fn visible_in(project_type: Option<&str>, project_id: Option<crate::keys::HostKey>) -> Condition {
     let global = db::col("project_type").is_null();
     match (project_type, project_id) {
         (Some(kind), Some(id)) => global | (db::col("project_type").eq(kind.to_owned()) & db::col("project_id").eq(id)),

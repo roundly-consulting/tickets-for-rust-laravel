@@ -176,7 +176,7 @@ impl GuestLinkGenerator for SignedRouteLinkGenerator {
 }
 
 fn ref_key(reference: &ModelRef) -> String {
-    crate::parties::int_key(&reference.id).map_or_else(String::new, |key| key.to_string())
+    crate::keys::ticket(&reference.id).map_or_else(String::new, |key| key.to_string())
 }
 
 /// The bound guest-link generator (the signed guest route by default).

@@ -7,13 +7,13 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         .create("ticket_categories", |table| {
             table.id();
             table.foreign_id("parent_id").nullable().references("ticket_categories").null_on_delete();
-            table.nullable_morphs("project");
+            crate::keys::host_morphs(table, "project", true);
             table.json("name");
             table.json("description").nullable();
             table.string("slug").length(191);
             table.string("default_priority").length(32).nullable();
             table.string("default_assignee_type").nullable();
-            table.foreign_id("default_assignee_id").nullable();
+            crate::keys::host_column(table, "default_assignee_id").nullable();
             table.string("default_due_in").length(32).nullable();
             table.integer("position").unsigned().default("0");
             table.boolean("is_active").default("1");

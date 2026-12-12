@@ -1,6 +1,14 @@
 //! The API's rules (the PHP `TicketPolicy`): host code asks them through `tickets().policy()`,
 //! and a bound `TicketPolicy` replaces them in the API (the PHP policy class swap).
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![recursion_limit = "256"]
 
 mod common;

@@ -100,7 +100,7 @@ impl RecordedOperation {
         }
     }
 
-    fn guest_id(&self) -> Option<i64> {
+    fn guest_id(&self) -> Option<crate::keys::TicketId> {
         match (&self.operation, &self.outcome) {
             (Operation::UpdateGuest { guest, .. } | Operation::ConvertGuest { guest, .. }, _)
             | (_, Outcome::Guest(guest)) => Some(guest.id),
@@ -320,8 +320,8 @@ impl TicketsFake {
         RestoreField(&str, field_key) => assert_field_restored, assert_no_field_restored;
         UpdateTag(i64, tag_id) => assert_tag_updated, assert_no_tag_updated;
         DeleteTag(i64, tag_id) => assert_tag_deleted, assert_no_tag_deleted;
-        UpdateGuest(i64, guest_id) => assert_guest_updated, assert_no_guest_updated;
-        ConvertGuest(i64, guest_id) => assert_guest_converted, assert_no_guest_converted;
+        UpdateGuest(crate::keys::TicketId, guest_id) => assert_guest_updated, assert_no_guest_updated;
+        ConvertGuest(crate::keys::TicketId, guest_id) => assert_guest_converted, assert_no_guest_converted;
     }
 
     /// The priority changed (on `reference`, to `priority`, when given).
@@ -776,7 +776,7 @@ impl TicketsFake {
     /// # Panics
     ///
     /// When none matched.
-    pub fn assert_guest_link_issued(&self, reference: Option<&str>, guest: Option<i64>) {
+    pub fn assert_guest_link_issued(&self, reference: Option<&str>, guest: Option<crate::keys::TicketId>) {
         let morph = <TicketGuest as Model>::META.morph;
         self.assert_matching(TicketOperation::IssueGuestLink, |recorded| {
             let Operation::IssueGuestLink {
@@ -827,7 +827,9 @@ impl TicketsFake {
     }
 }
 
-/// Whether two references name the same row (`5` and `"5"` do).
+/// Whether two references name the same row (`5` and `"5"` do, a ULID in either case does).
 fn same(left: &ModelRef, right: &ModelRef) -> bool {
-    left.kind == right.kind && (left.id == right.id || left.int_key().is_some_and(|id| right.int_key() == Some(id)))
+    let canonical = crate::keys::ref_json(&left.id);
+    left.kind == right.kind
+        && (left.id == right.id || (!canonical.is_null() && canonical == crate::keys::ref_json(&right.id)))
 }

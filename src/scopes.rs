@@ -12,8 +12,8 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::enums::{FieldType, StatusCategory};
 use crate::error::TicketsError;
+use crate::keys;
 use crate::models::{Ticket, TicketField, TicketTag, TicketWatcher};
-use crate::parties::int_key;
 use crate::priorities::Priorities;
 use crate::support::{dates, tagging, tree};
 
@@ -22,7 +22,7 @@ fn never() -> Condition {
 }
 
 fn morph_in(kind_column: &'static str, id_column: &'static str, models: &[ModelRef]) -> Condition {
-    db::any(models.iter().map(|model| match int_key(&model.id) {
+    db::any(models.iter().map(|model| match keys::host(&model.id) {
         Some(id) => {
             col(format!("tickets.{kind_column}")).eq(model.kind.clone()) & col(format!("tickets.{id_column}")).eq(id)
         }
@@ -125,7 +125,7 @@ pub fn tagged_with(slugs: &[String], ids: &[i64]) -> Condition {
 /// Tickets `watcher` watches.
 #[must_use]
 pub fn watched_by(watcher: &ModelRef) -> Condition {
-    let Some(id) = int_key(&watcher.id) else {
+    let Some(id) = keys::host(&watcher.id) else {
         return never();
     };
     col("tickets.id").is_in(

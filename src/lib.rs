@@ -18,6 +18,7 @@ pub mod events;
 mod fake;
 mod http;
 pub mod index;
+mod keys;
 mod lifecycle;
 mod listeners;
 mod manager;
@@ -40,6 +41,7 @@ pub use contracts::{AssignmentStrategy, ConversationLock, DueDateResolver, Guest
 pub use enums_for_rust_laravel::Helpers;
 pub use error::TicketsError;
 pub use fake::{RecordedOperation, TicketsFake};
+pub use keys::{HostKey, TicketId, host_key_type, primary_key_type};
 pub use lifecycle::{TicketLifecycle, TicketLifecycleDefinition, TicketState, validate_lifecycle};
 pub use manager::{
     Categories, CategoryBuilder, CategoryNode, FieldBuilder, Fields, Guests, ProjectTickets, Tags, TicketAttachments,

@@ -143,7 +143,7 @@ impl FieldDefinition {
 }
 
 /// The condition keeping fields of a project scope: global ones and the project's.
-fn scope_condition(project_type: Option<&str>, project_id: Option<i64>) -> Condition {
+fn scope_condition(project_type: Option<&str>, project_id: Option<crate::keys::HostKey>) -> Condition {
     match (project_type, project_id) {
         (Some(kind), Some(id)) => {
             TicketField::project_type.is_null()
@@ -157,7 +157,7 @@ fn scope_condition(project_type: Option<&str>, project_id: Option<i64>) -> Condi
 /// project, for every category or one of the category's chain, by position.
 pub(crate) async fn for_scope(
     project_type: Option<&str>,
-    project_id: Option<i64>,
+    project_id: Option<crate::keys::HostKey>,
     category_id: Option<i64>,
     active_only: bool,
 ) -> Result<IndexMap<String, FieldDefinition>, TicketsError> {

@@ -1,6 +1,14 @@
 //! Guest requesters (the PHP `TicketGuest` flow): validation of the configured fields, the
 //! identifying-value match, updates, watchers holding links, and conversion to a user.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 mod common;
 
 use laravel::testing::prelude::*;

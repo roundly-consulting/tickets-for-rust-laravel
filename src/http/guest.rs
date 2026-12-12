@@ -98,8 +98,8 @@ fn invalid() -> TicketsError {
 }
 
 /// The guest id of a link, canonical only (`"5"`; never `"05"` or `"+5"`).
-fn guest_key(text: &str) -> Option<i64> {
-    package_toolkit_for_rust_laravel::reference::parse_int_key(text)
+fn guest_key(text: &str) -> Option<crate::keys::TicketId> {
+    crate::keys::ticket_text(text)
 }
 
 /// The verified link of the request (the PHP `EnsureGuestTicketAccess::links`).
@@ -288,9 +288,7 @@ pub(crate) fn attachment_url(ticket: &Ticket, viewer: &Viewer, uuid: &str) -> la
             ("media".to_owned(), uuid.to_owned()),
             (
                 "guest".to_owned(),
-                crate::parties::int_key(&viewer.model.id)
-                    .unwrap_or_default()
-                    .to_string(),
+                crate::keys::ticket(&viewer.model.id).unwrap_or_default().to_string(),
             ),
             ("v".to_owned(), version.to_string()),
         ],
@@ -355,10 +353,25 @@ mod tests {
         assert!(!is_uuid("0190a6e2_7c3b-7f00-8000-000000000001") && !is_uuid("x"));
     }
 
+    #[cfg(not(any(feature = "uuid-ids", feature = "ulid-ids")))]
     #[test]
     fn a_link_names_its_guest_canonically() {
         assert_eq!(guest_key("5"), Some(5));
         for spelling in ["05", "+5", " 5", "-5", ""] {
+            assert_eq!(guest_key(spelling), None, "{spelling}");
+        }
+    }
+
+    #[cfg(any(feature = "uuid-ids", feature = "ulid-ids"))]
+    #[test]
+    fn a_link_names_its_guest_by_its_string_key() {
+        let key = if cfg!(feature = "ulid-ids") {
+            "01HZY3M5Q8V2N4K6R9T0W1X2Y3"
+        } else {
+            "0193b6a2-6f1e-7c3a-9d2b-4c5e6f708192"
+        };
+        assert_eq!(guest_key(key).map(|id| id.to_string()).as_deref(), Some(key));
+        for spelling in ["5", "", " x"] {
             assert_eq!(guest_key(spelling), None, "{spelling}");
         }
     }

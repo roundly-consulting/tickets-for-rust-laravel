@@ -140,7 +140,7 @@ pub(crate) async fn comment(viewer: &Viewer, ticket: &Ticket, comment: &Comment)
     let owns = !comments::is_internal(comment)
         && comment.actor_type.as_deref() == Some(viewer.model.kind.as_str())
         && comment.actor_id.is_some()
-        && comment.actor_id == crate::parties::int_key(&viewer.model.id)
+        && comment.actor_id == crate::keys::ticket(&viewer.model.id)
         && visibility::can_view(Some(&viewer.model), ticket).await;
     deny(owns)
 }

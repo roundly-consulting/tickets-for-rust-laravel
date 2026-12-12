@@ -2,6 +2,14 @@
 //! `tickets.actor.from_auth` + `tickets.actor.guard`): the `ActorFromAuth` middleware and
 //! `TICKETS_ACTOR_FROM_AUTH`.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![recursion_limit = "256"]
 
 mod common;

@@ -13,7 +13,6 @@ use crate::enums::{ActivityType, ActivityVisibility, AuthorRole, Automation, Lin
 use crate::error::{TicketsError, message};
 use crate::events::TicketMerged;
 use crate::models::{Ticket, TicketLink, TicketWatcher};
-use crate::parties::int_key;
 use crate::support::{
     access, activity, actor, attachments, automation, comments, input, locks, outbox, tagging, tags, visibility, watch,
 };
@@ -58,7 +57,7 @@ impl MergeTickets {
         }
         locks::transaction(async move || {
             let locked = Box::pin(locks::tickets_in_order(&[source.id, target.id])).await?;
-            let find = |id: i64| locked.iter().find(|row| row.id == id).cloned();
+            let find = |id: crate::keys::TicketId| locked.iter().find(|row| row.id == id).cloned();
             let (Some(mut source), Some(mut target)) = (find(source.id), find(target.id)) else {
                 return Err(invalid("merge.same", "", ""));
             };
@@ -82,7 +81,7 @@ impl MergeTickets {
                     related_ticket_id: target.id,
                     kind: LinkType::Duplicates,
                     created_by_type: by.as_ref().map(|by| by.kind.clone()),
-                    created_by_id: by.as_ref().and_then(|by| int_key(&by.id)),
+                    created_by_id: by.as_ref().map(crate::keys::host_key).transpose()?,
                     created_at: Some(crate::support::dates::now()),
                 })
                 .await?;

@@ -27,6 +27,16 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   same rules from host code with `tickets().policy()`.
 - `ActorFromAuth::<User>` route middleware: the request's signed-in user acts in every tickets
   call without `by(..)` (the PHP `tickets.actor.from_auth` and `actor.guard`).
+- UUID and ULID keys (`tickets.key_type`, `tickets.primary_key_type`): the `uuid-keys` /
+  `ulid-keys` features type every host morph column and forward to lifecycle's actor keys; the
+  `uuid-ids` / `ulid-ids` features type `tickets.id`, `ticket_guests.id` and every column pointing
+  at a ticket, and forward to lifecycle's subject keys, attributes and comments. The host traits
+  and the API user take `Model<Key = HostKey>`. The boot stops when `TICKETS_KEY_TYPE` /
+  `TICKETS_PRIMARY_KEY_TYPE` names another type, or when the two types differ while the comments
+  provider or guests are in use.
+- The keyset walks of `tickets:sweep` and `tickets:prune-fields` stop with an error instead of
+  repeating a page when the ticket keys don't move past the cursor (lower-case ULIDs written by
+  PHP).
 
 ### Fixed
 

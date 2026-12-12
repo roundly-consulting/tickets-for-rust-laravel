@@ -42,6 +42,13 @@ cargo add media-library-for-rust-laravel
 cargo add query-builder-for-rust-laravel
 ```
 
+Host models keyed by UUID or ULID take the `uuid-keys` / `ulid-keys` feature (`TICKETS_KEY_TYPE`);
+tickets keyed by UUID or ULID take `uuid-ids` / `ulid-ids` (`TICKETS_PRIMARY_KEY_TYPE`):
+
+```toml
+tickets-for-rust-laravel = { version = "0.1", features = ["uuid-keys", "uuid-ids"] }
+```
+
 Your app adds those crates' providers too (comments brings approvals, likes and reports along).
 The crate's `sqlite`, `postgres` and `mysql` features are for its standalone builds, tests and
 docs.rs only: your app's own `laravel-rust` driver feature (`database-postgres`, `database-mysql`

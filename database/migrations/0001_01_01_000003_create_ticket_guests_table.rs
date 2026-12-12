@@ -6,7 +6,7 @@ use laravel::db::AnyTransaction;
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("ticket_guests", |table| {
-            table.id();
+            crate::keys::ticket_primary_key(table);
             table.timestamps();
             table.soft_deletes();
         })

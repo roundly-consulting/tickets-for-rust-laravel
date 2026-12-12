@@ -1,6 +1,14 @@
 //! The fake's own contract: nothing recorded passes every "nothing" assertion, a miss panics
 //! with the PHP message, and the remaining recorders (guest links, sweeps) see their calls.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 mod common;
 
 use std::sync::Arc;

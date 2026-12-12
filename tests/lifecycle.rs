@@ -1,6 +1,14 @@
 //! A host's own ticket lifecycle (the PHP `tickets.lifecycle` swap). The lifecycle is one per
 //! process, so this file is its own test binary.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![recursion_limit = "256"]
 
 mod common;

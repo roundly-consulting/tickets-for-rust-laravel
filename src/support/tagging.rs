@@ -13,7 +13,7 @@ use crate::events::{TicketTagged, TicketUntagged};
 use crate::models::{Ticket, TicketTag};
 
 /// A project scope: `(project_type, project_id)`.
-pub(crate) type Scope<'a> = (Option<&'a str>, Option<i64>);
+pub(crate) type Scope<'a> = (Option<&'a str>, Option<crate::keys::HostKey>);
 
 /// The scope of a ticket.
 pub(crate) fn scope(ticket: &Ticket) -> Scope<'_> {
@@ -24,12 +24,12 @@ pub(crate) fn scope(ticket: &Ticket) -> Scope<'_> {
 pub(crate) const PIVOT: &str = "ticket_tag";
 
 /// The keys of the live tags on the ticket.
-pub(crate) async fn current(ticket_id: i64) -> Result<Vec<i64>, TicketsError> {
+pub(crate) async fn current(ticket_id: crate::keys::TicketId) -> Result<Vec<i64>, TicketsError> {
     Ok(Box::pin(of(ticket_id)).await?.iter().map(|tag| tag.id).collect())
 }
 
 /// The live tags on the ticket, by pivot order.
-pub(crate) async fn of(ticket_id: i64) -> Result<Vec<TicketTag>, TicketsError> {
+pub(crate) async fn of(ticket_id: crate::keys::TicketId) -> Result<Vec<TicketTag>, TicketsError> {
     let keys: Vec<i64> = db::table(PIVOT)
         .filter(db::col("ticket_id").eq(ticket_id))
         .order_by(db::col("created_at").asc())

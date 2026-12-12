@@ -25,7 +25,7 @@ use crate::config::TicketsConfig;
 use crate::enums::{AuthorRole, NotificationType, StatusCategory};
 use crate::error::TicketsError;
 use crate::models::{Ticket, TicketGuest, TicketWatcher};
-use crate::parties::{self, int_key};
+use crate::parties;
 use crate::priorities::Priorities;
 use crate::support::{comments, dates, mail_text, visibility};
 
@@ -53,7 +53,7 @@ pub struct NotificationDetail {
     pub due_at: Option<Timestamp>,
     /// The merge target (`merged`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<i64>,
+    pub target: Option<crate::keys::TicketId>,
 }
 
 /// One notification, rendered for one recipient. Its `Debug` output leaves out the mail address
@@ -216,8 +216,8 @@ pub fn due_text(at: Timestamp) -> String {
 
 // Recipients ----------------------------------------------------------------------------------
 
-fn key(reference: &ModelRef) -> (String, Option<i64>) {
-    (reference.kind.clone(), int_key(&reference.id))
+fn key(reference: &ModelRef) -> (String, Value) {
+    (reference.kind.clone(), crate::keys::ref_json(&reference.id))
 }
 
 fn same(left: &ModelRef, right: &ModelRef) -> bool {
@@ -435,7 +435,7 @@ pub struct DeliverTicketNotification {
     /// The type.
     pub kind: NotificationType,
     /// The ticket.
-    pub ticket_id: i64,
+    pub ticket_id: crate::keys::TicketId,
     /// The recipient.
     pub recipient: ModelRef,
     /// What the type carries.

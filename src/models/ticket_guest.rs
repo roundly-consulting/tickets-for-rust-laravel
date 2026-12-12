@@ -8,8 +8,8 @@ use crate::config::{GuestFieldType, TicketsConfig};
 /// field (`TicketsConfig::guest_fields`) is an attribute.
 #[model(morph = "ticket_guest")]
 pub struct TicketGuest {
-    /// The key.
-    pub id: i64,
+    /// The key ([`TicketId`](crate::TicketId): `TICKETS_PRIMARY_KEY_TYPE`).
+    pub id: crate::keys::TicketId,
     /// When created.
     pub created_at: Option<Timestamp>,
     /// When last changed.

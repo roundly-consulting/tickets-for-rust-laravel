@@ -1,5 +1,13 @@
 //! The crate follows the package rules.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 const DIR: &str = env!("CARGO_MANIFEST_DIR");
 
 /// Every public action (`pub struct` under `src/actions`).

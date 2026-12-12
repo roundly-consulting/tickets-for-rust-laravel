@@ -9,11 +9,11 @@ pub struct TicketWatcher {
     /// The key.
     pub id: i64,
     /// The ticket.
-    pub ticket_id: i64,
+    pub ticket_id: crate::keys::TicketId,
     /// The watcher's morph name.
     pub watcher_type: String,
     /// The watcher's key.
-    pub watcher_id: i64,
+    pub watcher_id: crate::keys::HostKey,
     /// Whether the package started the watch.
     #[default]
     pub auto: bool,
@@ -25,7 +25,7 @@ impl TicketWatcher {
     /// The watcher.
     #[must_use]
     pub fn watcher(&self) -> ModelRef {
-        ModelRef::new(self.watcher_type.clone(), self.watcher_id)
+        ModelRef::new(self.watcher_type.clone(), crate::keys::host_ref(&self.watcher_id))
     }
 }
 
@@ -36,9 +36,9 @@ pub struct TicketWatcherFactory;
 impl TicketWatcherFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<TicketWatcher> {
         create!(TicketWatcher {
-            ticket_id: 1_i64,
+            ticket_id: crate::keys::placeholder_ticket(1),
             watcher_type: "user",
-            watcher_id: fake.number(1..=i64::from(i32::MAX)),
+            watcher_id: crate::keys::placeholder_host(fake),
         })
     }
 }

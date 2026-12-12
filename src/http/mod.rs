@@ -43,10 +43,11 @@ use crate::parties::{self, Kind};
 use crate::resources::{self, Viewer};
 use input::Input;
 
-/// A user type the API can serve: its key is a bigint, as the ticket tables store host keys.
-pub trait ApiUser: Authenticatable + Model<Key = i64> + Clone + Send + Sync + 'static {}
+/// A user type the API can serve: its key is this build's [`HostKey`](crate::HostKey)
+/// (`TICKETS_KEY_TYPE`), as the ticket tables store host keys.
+pub trait ApiUser: Authenticatable + Model<Key = crate::keys::HostKey> + Clone + Send + Sync + 'static {}
 
-impl<U: Authenticatable + Model<Key = i64> + Clone + Send + Sync + 'static> ApiUser for U {}
+impl<U: Authenticatable + Model<Key = crate::keys::HostKey> + Clone + Send + Sync + 'static> ApiUser for U {}
 
 /// A route's outcome before it becomes a response.
 type Outcome = Result<Response, TicketsError>;
@@ -1766,7 +1767,7 @@ async fn admin_fields_index<U: ApiUser>(request: Request) -> laravel::Result<Res
                     Some(project) => query.filter(
                         TicketField::project_type.is_null()
                             | (TicketField::project_type.eq(project.kind.clone())
-                                & TicketField::project_id.eq(parties::int_key(&project.id))),
+                                & TicketField::project_id.eq(crate::keys::host(&project.id))),
                     ),
                     None => query.filter(TicketField::project_type.is_null()),
                 };

@@ -1,6 +1,14 @@
 //! The shared contract fixtures of the PHP twin (`tests/goldens/contract`, copied byte-identical
 //! by `./parity.sh`): the SQLite schema, the enum texts and rules, and the wire scenario.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 mod common;
 
 use laravel::testing::prelude::*;

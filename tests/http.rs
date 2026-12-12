@@ -1,6 +1,14 @@
 //! The JSON API (the PHP twin's `tests/Http`): tickets, the conversation, assignment, watchers,
 //! tags, links, merge, fields, admin lists, bulk, guests, errors and no class names.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(clippy::too_many_lines)]
 
 mod common;

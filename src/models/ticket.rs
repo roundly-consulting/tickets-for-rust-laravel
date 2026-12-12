@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::config::TicketsConfig;
 use crate::enums::StatusCategory;
+use crate::keys::{self, HostKey, TicketId};
 use crate::lifecycle::TicketState;
 
 /// A ticket. Its `status` belongs to the lifecycle package (the `status` lifecycle); its custom
@@ -22,8 +23,8 @@ use crate::lifecycle::TicketState;
 /// your queries.
 #[model(morph = "ticket", route_key = "reference")]
 pub struct Ticket {
-    /// The key.
-    pub id: i64,
+    /// The key ([`TicketId`]: `TICKETS_PRIMARY_KEY_TYPE`).
+    pub id: TicketId,
     /// The reference (`TCK-42`).
     pub reference: String,
     /// The number within its sequence.
@@ -43,17 +44,17 @@ pub struct Ticket {
     /// The requester's morph name (a host model or `ticket_guest`).
     pub requester_type: String,
     /// The requester's key.
-    pub requester_id: i64,
+    pub requester_id: HostKey,
     /// The assignee's morph name.
     pub assignee_type: Option<String>,
     /// The assignee's key.
-    pub assignee_id: Option<i64>,
+    pub assignee_id: Option<HostKey>,
     /// When it was assigned.
     pub assigned_at: Option<Timestamp>,
     /// The project's morph name.
     pub project_type: Option<String>,
     /// The project's key.
-    pub project_id: Option<i64>,
+    pub project_id: Option<HostKey>,
     /// The intake channel.
     pub channel: String,
     /// When it is due.
@@ -71,7 +72,7 @@ pub struct Ticket {
     /// When anything last happened.
     pub last_activity_at: Option<Timestamp>,
     /// The ticket it was merged into.
-    pub merged_into_id: Option<i64>,
+    pub merged_into_id: Option<TicketId>,
     /// The guest link version: bumping it revokes every guest link.
     #[default]
     pub guest_access_version: i64,
@@ -85,9 +86,9 @@ pub struct Ticket {
     pub deleted_at: Option<Timestamp>,
 }
 
-fn pair(kind: Option<&String>, id: Option<i64>) -> Option<ModelRef> {
+fn pair(kind: Option<&String>, id: Option<HostKey>) -> Option<ModelRef> {
     match (kind, id) {
-        (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), id)),
+        (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), keys::host_ref(&id))),
         _ => None,
     }
 }
@@ -108,13 +109,13 @@ impl Ticket {
     /// The ticket as a reference.
     #[must_use]
     pub fn reference_ref(&self) -> ModelRef {
-        ModelRef::new(<Self as laravel::model::Model>::META.morph, self.id)
+        ModelRef::new(<Self as laravel::model::Model>::META.morph, keys::ticket_ref(&self.id))
     }
 
     /// The requester.
     #[must_use]
     pub fn requester(&self) -> ModelRef {
-        ModelRef::new(self.requester_type.clone(), self.requester_id)
+        ModelRef::new(self.requester_type.clone(), keys::host_ref(&self.requester_id))
     }
 
     /// The assignee, if any.
@@ -257,7 +258,7 @@ impl TicketFactory {
             subject: fake.sentence(),
             priority: "normal",
             requester_type: "user",
-            requester_id: fake.number(1..=i64::from(i32::MAX)),
+            requester_id: keys::placeholder_host(fake),
             channel: "api",
             guest_access_version: 1_i64,
         })
@@ -297,6 +298,8 @@ impl TicketFactory {
     }
 }
 
-fn int_key(reference: &ModelRef) -> i64 {
-    crate::parties::int_key(&reference.id).unwrap_or_default()
+/// A factory's host key: the reference's, else a placeholder (a key of another type can't be
+/// stored).
+fn int_key(reference: &ModelRef) -> HostKey {
+    keys::host(&reference.id).unwrap_or_default()
 }

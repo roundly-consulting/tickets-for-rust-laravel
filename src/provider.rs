@@ -165,6 +165,13 @@ impl ServiceProvider for TicketsServiceProvider {
         crate::validate_lifecycle(&*crate::lifecycle::definition())
             .map_err(crate::TicketsError::InvalidConfiguration)?;
         settings.validate().map_err(crate::TicketsError::InvalidConfiguration)?;
+        let comments = app
+            .config()
+            .get::<comments_for_rust_laravel::CommentsConfig>()
+            .is_some();
+        settings
+            .validate_key_alignment(comments)
+            .map_err(crate::TicketsError::InvalidConfiguration)?;
         // Against the host's priorities when it binds its own, not the shipped ones.
         settings
             .default_priority_checked(&crate::priorities::Priorities::current().await)

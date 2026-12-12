@@ -277,8 +277,11 @@ pub(crate) async fn write(guest: &TicketGuest, values: &IndexMap<String, Value>)
 
 /// Whether `guest` may hold the ticket's guest links: its guest requester or, while watchers
 /// may view, a guest watcher.
-pub(crate) async fn is_recipient(ticket: &Ticket, guest_id: i64) -> Result<bool, TicketsError> {
+pub(crate) async fn is_recipient(ticket: &Ticket, guest_id: crate::keys::TicketId) -> Result<bool, TicketsError> {
     let morph = <TicketGuest as Model>::META.morph;
+    let Some(guest_id) = crate::keys::guest_host(&guest_id) else {
+        return Ok(false);
+    };
     if ticket.requester_type == morph && ticket.requester_id == guest_id {
         return Ok(true);
     }
@@ -298,10 +301,10 @@ pub(crate) async fn requester(ticket: &Ticket) -> Result<Option<TicketGuest>, Ti
     if ticket.requester_type != <TicketGuest as Model>::META.morph {
         return Ok(None);
     }
-    Ok(TicketGuest::query()
-        .filter(TicketGuest::kept())
-        .find(ticket.requester_id)
-        .await?)
+    let Some(id) = crate::keys::host_guest(&ticket.requester_id) else {
+        return Ok(None);
+    };
+    Ok(TicketGuest::query().filter(TicketGuest::kept()).find(id).await?)
 }
 
 /// Rekeys guest errors from `fields.<name>` to `<prefix>.<name>`.

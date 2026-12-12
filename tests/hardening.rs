@@ -1,5 +1,13 @@
 //! Wave 6b dual-review fixes: request-driven work stays bounded and scoped.
 
+// Integer host keys and ticket ids; `tests/string_keys.rs` covers the `uuid-keys` / `ulid-keys` /
+// `uuid-ids` / `ulid-ids` builds.
+#![cfg(not(any(
+    feature = "uuid-keys",
+    feature = "ulid-keys",
+    feature = "uuid-ids",
+    feature = "ulid-ids"
+)))]
 #![allow(clippy::too_many_lines)]
 #![recursion_limit = "256"]
 

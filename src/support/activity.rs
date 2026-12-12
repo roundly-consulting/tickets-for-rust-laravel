@@ -7,8 +7,8 @@ use serde_json::{Map, Value};
 use crate::config::TicketsConfig;
 use crate::enums::{ActivityType, ActivityVisibility};
 use crate::error::TicketsError;
+use crate::keys;
 use crate::models::{Ticket, TicketActivity};
-use crate::parties::int_key;
 
 /// Appends an entry to the ticket's timeline (nothing with `TICKETS_ACTIVITY` off).
 pub(crate) async fn record(
@@ -31,7 +31,7 @@ pub(crate) async fn record(
         ticket_id: ticket.id,
         kind: kind,
         actor_type: actor.map(|actor| actor.kind.clone()),
-        actor_id: actor.and_then(|actor| int_key(&actor.id)),
+        actor_id: actor.map(keys::host_key).transpose()?,
         is_system: system,
         visibility: visibility.unwrap_or_else(|| kind.default_visibility()),
         properties: properties,
@@ -43,7 +43,7 @@ pub(crate) async fn record(
 
 /// `{type, id}` of a host reference, as the activity properties store it.
 pub(crate) fn reference(reference: &ModelRef) -> Value {
-    let id = int_key(&reference.id).map_or(Value::Null, Value::from);
+    let id = keys::ref_json(&reference.id);
     serde_json::json!({"type": reference.kind, "id": id})
 }
 

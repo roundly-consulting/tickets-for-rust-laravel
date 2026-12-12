@@ -5,8 +5,8 @@ use laravel::model::Model;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::error::TicketsError;
+use crate::keys;
 use crate::models::{Ticket, TicketGuest};
-use crate::parties::int_key;
 use crate::support::guests;
 
 /// Mints the link a guest opens the ticket with (the PHP `IssueGuestLinkAction`), for the
@@ -36,7 +36,7 @@ impl IssueGuestLink {
                 if guest.kind != <TicketGuest as Model>::META.morph {
                     return Err(denied());
                 }
-                int_key(&guest.id).ok_or_else(denied)?
+                keys::ticket(&guest.id).ok_or_else(denied)?
             }
             None => Box::pin(guests::requester(&ticket)).await?.ok_or_else(denied)?.id,
         };
@@ -52,7 +52,7 @@ impl IssueGuestLink {
         if let Some(version) = stored {
             ticket.guest_access_version = version;
         }
-        let recipient = ModelRef::new(<TicketGuest as Model>::META.morph, recipient);
+        let recipient = ModelRef::new(<TicketGuest as Model>::META.morph, keys::ticket_ref(&recipient));
         Box::pin(crate::contracts::guest_link_generator())
             .await
             .link(&ticket, &recipient)

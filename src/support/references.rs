@@ -7,14 +7,15 @@ use package_toolkit_for_rust_laravel::reference::ModelRef;
 use crate::config::{TicketsConfig, is_reference_prefix};
 use crate::data::AllocatedReference;
 use crate::error::TicketsError;
-use crate::parties::{self, int_key};
+use crate::keys;
+use crate::parties;
 
 /// The next reference of the project's sequence (or the global one).
 pub(crate) async fn allocate(project: Option<&ModelRef>) -> Result<AllocatedReference, TicketsError> {
     let (scope, prefix) = match project {
         None => ("global".to_owned(), TicketsConfig::current().prefix()?),
         Some(project) => {
-            let key = int_key(&project.id).ok_or(TicketsError::InvalidProject {
+            let key = keys::host(&project.id).ok_or(TicketsError::InvalidProject {
                 key_message: "project.not_a_project",
                 value: project.kind.clone(),
             })?;
@@ -51,11 +52,11 @@ async fn prefix_of(project: &ModelRef) -> Result<String, TicketsError> {
 }
 
 /// The `(type, key)` columns of an optional host reference.
-pub(crate) fn morph(reference: Option<&ModelRef>) -> Result<(Option<String>, Option<i64>), TicketsError> {
+pub(crate) fn morph(reference: Option<&ModelRef>) -> Result<(Option<String>, Option<keys::HostKey>), TicketsError> {
     match reference {
         None => Ok((None, None)),
         Some(reference) => {
-            let key = int_key(&reference.id).ok_or_else(|| TicketsError::InvalidProject {
+            let key = keys::host(&reference.id).ok_or_else(|| TicketsError::InvalidProject {
                 key_message: "project.not_a_project",
                 value: reference.kind.clone(),
             })?;

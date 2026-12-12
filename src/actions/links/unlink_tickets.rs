@@ -35,7 +35,7 @@ impl UnlinkTickets {
         let by = actor::resolve(by, system);
         locks::transaction(async move || {
             let locked = Box::pin(locks::tickets_in_order(&[ticket.id, related.id])).await?;
-            let find = |id: i64| locked.iter().find(|row| row.id == id).cloned();
+            let find = |id: crate::keys::TicketId| locked.iter().find(|row| row.id == id).cloned();
             let (Some(ticket), Some(related)) = (find(ticket.id), find(related.id)) else {
                 return Err(invalid("link.not_linked", kind, &related.reference));
             };

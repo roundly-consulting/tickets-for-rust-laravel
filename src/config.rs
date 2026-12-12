@@ -217,11 +217,15 @@ pub struct TicketsConfig {
     #[env("TICKETS_RUN_MIGRATIONS", default = true)]
     pub run_migrations: bool,
 
-    /// The key type of tickets and guests (`TICKETS_PRIMARY_KEY_TYPE`): `bigint` only.
+    /// The key type of tickets and guests (`TICKETS_PRIMARY_KEY_TYPE`): `bigint`, `uuid` or `ulid`.
+    /// It must be the type this build stores ([`primary_key_type`](crate::primary_key_type)):
+    /// `uuid` and `ulid` need the `uuid-ids` / `ulid-ids` feature.
     #[env("TICKETS_PRIMARY_KEY_TYPE", default = "bigint")]
     pub primary_key_type: String,
 
-    /// The key type of the host models tickets point at (`TICKETS_KEY_TYPE`): `bigint` only.
+    /// The key type of the host models tickets point at (`TICKETS_KEY_TYPE`): `bigint`, `uuid` or
+    /// `ulid`. It must be the type this build stores ([`host_key_type`](crate::host_key_type)):
+    /// `uuid` and `ulid` need the `uuid-keys` / `ulid-keys` feature.
     #[env("TICKETS_KEY_TYPE", default = "bigint")]
     pub key_type: String,
 
@@ -487,6 +491,27 @@ fn snake(name: &str, max: usize) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
+/// `value` (blank: `bigint`) is a key type, and the one this build stores.
+fn compiled_key_type(key: &str, value: &str, compiled: &str, features: &str) -> Result<(), ConfigError> {
+    let given = value.trim();
+    let given = if given.is_empty() {
+        "bigint".to_owned()
+    } else {
+        given.to_ascii_lowercase()
+    };
+    if !["bigint", "uuid", "ulid"].contains(&given.as_str()) {
+        return Err(invalid(key, value, "one of: bigint, uuid, ulid"));
+    }
+    if given != compiled {
+        return Err(invalid(
+            key,
+            value,
+            &format!("{compiled}, the type this build stores (enable the `{features}` feature for another)"),
+        ));
+    }
+    Ok(())
+}
+
 fn invalid(key: &str, value: impl fmt::Display, expected: &str) -> ConfigError {
     ConfigError::invalid(format!("tickets.{key}"), value, expected)
 }
@@ -518,6 +543,34 @@ impl TicketsConfig {
         SCOPED.scope(self, work).await
     }
 
+    /// The two key types agree wherever one column holds both (the PHP `KeyAlignment`):
+    /// `comments.key_type` keys both a comment's subject (a ticket, `tickets.primary_key_type`)
+    /// and its author (a user, `tickets.key_type`), and a guest (keyed like a ticket) is stored as
+    /// a requester and a watcher (host columns). So a build whose `*-keys` and `*-ids` features
+    /// name different types refuses the comments provider (`comments`: it is registered) and
+    /// guests (`TICKETS_GUESTS`).
+    ///
+    /// # Errors
+    ///
+    /// A conflict naming the keys when the types differ and comments or guests are in use.
+    pub fn validate_key_alignment(&self, comments: bool) -> Result<(), ConfigError> {
+        let (host, primary) = (crate::keys::host_key_type(), crate::keys::primary_key_type());
+        if host == primary {
+            return Ok(());
+        }
+        if comments {
+            return Err(ConfigError::conflict(format!(
+                "tickets.key_type ({host}) and tickets.primary_key_type ({primary}) must be one type while the comments provider is registered: comments.key_type ({primary}) keys both a comment's subject (the ticket) and its author (a user). Enable matching `*-keys` and `*-ids` features."
+            )));
+        }
+        if self.guests.0 {
+            return Err(ConfigError::conflict(format!(
+                "tickets.key_type ({host}) and tickets.primary_key_type ({primary}) must be one type while guests are on (TICKETS_GUESTS): a guest, keyed by tickets.primary_key_type, is stored as a requester and a watcher, keyed by tickets.key_type. Turn guests off or enable matching `*-keys` and `*-ids` features."
+            )));
+        }
+        Ok(())
+    }
+
     /// Checks every setting, as the PHP twin's strict readers do (the default priority is checked
     /// against the bound priorities at boot, see [`Self::default_priority_checked`]).
     ///
@@ -525,18 +578,18 @@ impl TicketsConfig {
     ///
     /// The first invalid setting, with the PHP twin's key and expectation.
     pub fn validate(&self) -> Result<(), ConfigError> {
-        for (key, value) in [
-            ("primary_key_type", &self.primary_key_type),
-            ("key_type", &self.key_type),
-        ] {
-            if !value.trim().eq_ignore_ascii_case("bigint") {
-                return Err(invalid(
-                    key,
-                    value,
-                    "bigint (uuid and ulid keys are not supported in Laravel Rust)",
-                ));
-            }
-        }
+        compiled_key_type(
+            "primary_key_type",
+            &self.primary_key_type,
+            crate::keys::primary_key_type(),
+            "uuid-ids` or `ulid-ids",
+        )?;
+        compiled_key_type(
+            "key_type",
+            &self.key_type,
+            crate::keys::host_key_type(),
+            "uuid-keys` or `ulid-keys",
+        )?;
         self.app_zone_checked()?;
         self.auto_close()?;
         self.prefix()?;

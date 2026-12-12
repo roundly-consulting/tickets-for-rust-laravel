@@ -12,14 +12,14 @@ pub struct TicketActivity {
     /// The key.
     pub id: i64,
     /// The ticket.
-    pub ticket_id: i64,
+    pub ticket_id: crate::keys::TicketId,
     /// What happened.
     #[column("type")]
     pub kind: ActivityType,
     /// The actor's morph name.
     pub actor_type: Option<String>,
     /// The actor's key.
-    pub actor_id: Option<i64>,
+    pub actor_id: Option<crate::keys::HostKey>,
     /// Whether the system acted.
     #[default]
     pub is_system: bool,
@@ -36,7 +36,7 @@ impl TicketActivity {
     #[must_use]
     pub fn actor(&self) -> Option<ModelRef> {
         match (&self.actor_type, self.actor_id) {
-            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), id)),
+            (Some(kind), Some(id)) => Some(ModelRef::new(kind.clone(), crate::keys::host_ref(&id))),
             _ => None,
         }
     }
@@ -62,7 +62,7 @@ pub struct TicketActivityFactory;
 impl TicketActivityFactory {
     fn definition(_fake: &mut Faker) -> impl IntoCreate<TicketActivity> {
         create!(TicketActivity {
-            ticket_id: 1_i64,
+            ticket_id: crate::keys::placeholder_ticket(1),
             kind: ActivityType::Updated,
             visibility: ActivityVisibility::Public,
             occurred_at: crate::support::dates::now(),

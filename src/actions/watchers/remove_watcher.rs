@@ -8,7 +8,6 @@ use crate::enums::ActivityType;
 use crate::error::TicketsError;
 use crate::events::TicketWatcherRemoved;
 use crate::models::{Ticket, TicketWatcher};
-use crate::parties::int_key;
 use crate::support::{activity, actor, locks, outbox};
 
 /// Removes a watcher (the PHP `RemoveWatcherAction`).
@@ -31,7 +30,7 @@ impl RemoveWatcher {
         let by = actor::resolve(by, system);
         locks::transaction(async move || {
             let ticket = Box::pin(locks::ticket(ticket.id, false)).await?;
-            let Some(id) = int_key(&watcher.id) else {
+            let Some(id) = crate::keys::host(&watcher.id) else {
                 return Ok(ticket);
             };
             let removed = db::table(<TicketWatcher as Model>::META.table)

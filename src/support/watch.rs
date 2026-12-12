@@ -5,8 +5,8 @@ use laravel::model::Model;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 
 use crate::error::TicketsError;
+use crate::keys;
 use crate::models::{Ticket, TicketWatcher};
-use crate::parties::int_key;
 
 /// Adds the watcher (`insert or ignore`); an explicit watch of an automatic watcher makes it
 /// explicit. Returns whether a row was added.
@@ -14,7 +14,7 @@ use crate::parties::int_key;
 /// The downgrade runs after the insert whatever a read saw (the PHP `AutoWatchAction`): a row
 /// another request added meanwhile, which the insert ignored, is made explicit too.
 pub(crate) async fn watch(ticket: &Ticket, watcher: &ModelRef, auto: bool) -> Result<bool, TicketsError> {
-    let Some(id) = int_key(&watcher.id) else {
+    let Some(id) = keys::host(&watcher.id) else {
         return Ok(false);
     };
     let table = <TicketWatcher as Model>::META.table;

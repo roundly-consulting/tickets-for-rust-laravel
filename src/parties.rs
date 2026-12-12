@@ -24,11 +24,12 @@ use regex::Regex;
 use serde::Serialize;
 
 use crate::error::TicketsError;
+use crate::keys::{self, HostKey};
 use crate::models::{Ticket, TicketGuest};
 
 /// A host model that can be a requester, a watcher or a message author: anything with a name.
 /// The defaults read the `name` and `email` columns.
-pub trait TicketParty: Model<Key = i64> + Serialize {
+pub trait TicketParty: Model<Key = HostKey> + Serialize {
     /// The name shown on tickets (`name`, else none).
     fn ticket_display_name(&self) -> Option<String> {
         column_text(self, "name")
@@ -96,14 +97,14 @@ pub trait TicketAssignee: TicketParty {
 
     /// Who is notified on the assignee's behalf (a team returns its members).
     fn ticket_notifiables(&self) -> impl Future<Output = laravel::Result<Vec<ModelRef>>> + Send {
-        let me = ModelRef::new(Self::META.morph, *Self::META.key.get(self));
+        let me = ModelRef::new(Self::META.morph, keys::host_ref(Self::META.key.get(self)));
         async move { Ok(vec![me]) }
     }
 
     /// Whether the ticket may be assigned to this model: a model that can sign in when it is an
     /// agent for the ticket, anything else always.
     fn is_eligible_ticket_assignee(&self, ticket: &Ticket) -> impl Future<Output = laravel::Result<bool>> + Send {
-        let me = ModelRef::new(Self::META.morph, *Self::META.key.get(self));
+        let me = ModelRef::new(Self::META.morph, keys::host_ref(Self::META.key.get(self)));
         let can_sign_in = self.can_be_agent();
         let ticket = ticket.clone();
         async move {
@@ -117,7 +118,7 @@ pub trait TicketAssignee: TicketParty {
 
 /// A host model that groups tickets: a project, a product, a client account. Tickets keep a
 /// reference sequence per project, prefixed with its key (`SUP-42`).
-pub trait TicketProject: Model<Key = i64> {
+pub trait TicketProject: Model<Key = HostKey> {
     /// The prefix: an upper-case letter, then up to nine upper-case letters or digits.
     fn ticket_reference_prefix(&self) -> String;
 
@@ -196,7 +197,8 @@ pub(crate) trait LoadedParty: Send + Sync {
 #[async_trait]
 pub(crate) trait PartyType: Send + Sync {
     fn morph(&self) -> &'static str;
-    async fn find(&self, id: i64) -> laravel::Result<Option<Box<dyn LoadedParty>>>;
+    /// The row `key` names, `None` for a key of another type or spelling.
+    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>>;
 }
 
 struct Requester<M>(PhantomData<fn() -> M>);
@@ -210,7 +212,7 @@ struct ProjectRow<M>(M);
 #[async_trait]
 impl<M: TicketParty> LoadedParty for RequesterRow<M> {
     fn reference(&self) -> ModelRef {
-        ModelRef::new(M::META.morph, *M::META.key.get(&self.0))
+        ModelRef::new(M::META.morph, keys::host_ref(M::META.key.get(&self.0)))
     }
     fn name(&self) -> Option<String> {
         self.0.ticket_display_name()
@@ -226,7 +228,7 @@ impl<M: TicketParty> LoadedParty for RequesterRow<M> {
 #[async_trait]
 impl<M: TicketAssignee> LoadedParty for AssignableRow<M> {
     fn reference(&self) -> ModelRef {
-        ModelRef::new(M::META.morph, *M::META.key.get(&self.0))
+        ModelRef::new(M::META.morph, keys::host_ref(M::META.key.get(&self.0)))
     }
     fn name(&self) -> Option<String> {
         Some(self.0.ticket_assignee_name()).filter(|name| !name.trim().is_empty())
@@ -251,7 +253,7 @@ impl<M: TicketAssignee> LoadedParty for AssignableRow<M> {
 #[async_trait]
 impl<M: TicketProject> LoadedParty for ProjectRow<M> {
     fn reference(&self) -> ModelRef {
-        ModelRef::new(M::META.morph, *M::META.key.get(&self.0))
+        ModelRef::new(M::META.morph, keys::host_ref(M::META.key.get(&self.0)))
     }
     fn name(&self) -> Option<String> {
         None
@@ -272,7 +274,10 @@ impl<M: TicketParty> PartyType for Requester<M> {
     fn morph(&self) -> &'static str {
         M::META.morph
     }
-    async fn find(&self, id: i64) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+        let Some(id) = keys::host(key) else {
+            return Ok(None);
+        };
         Ok(package_toolkit_for_rust_laravel::database::query::<M>()
             .find(id)
             .await?
@@ -285,7 +290,10 @@ impl<M: TicketAssignee> PartyType for Assignable<M> {
     fn morph(&self) -> &'static str {
         M::META.morph
     }
-    async fn find(&self, id: i64) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+        let Some(id) = keys::host(key) else {
+            return Ok(None);
+        };
         Ok(package_toolkit_for_rust_laravel::database::query::<M>()
             .find(id)
             .await?
@@ -298,7 +306,10 @@ impl<M: TicketProject> PartyType for Project<M> {
     fn morph(&self) -> &'static str {
         M::META.morph
     }
-    async fn find(&self, id: i64) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+        let Some(id) = keys::host(key) else {
+            return Ok(None);
+        };
         Ok(package_toolkit_for_rust_laravel::database::query::<M>()
             .find(id)
             .await?
@@ -314,7 +325,7 @@ struct GuestRow(TicketGuest, Option<String>, Option<String>);
 #[async_trait]
 impl LoadedParty for GuestRow {
     fn reference(&self) -> ModelRef {
-        ModelRef::new(<TicketGuest as Model>::META.morph, self.0.id)
+        ModelRef::new(<TicketGuest as Model>::META.morph, keys::ticket_ref(&self.0.id))
     }
     fn name(&self) -> Option<String> {
         self.1.clone()
@@ -332,7 +343,10 @@ impl PartyType for Guest {
     fn morph(&self) -> &'static str {
         <TicketGuest as Model>::META.morph
     }
-    async fn find(&self, id: i64) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+        let Some(id) = keys::ticket(key) else {
+            return Ok(None);
+        };
         let Some(guest) = TicketGuest::query().filter(TicketGuest::kept()).find(id).await? else {
             return Ok(None);
         };
@@ -503,6 +517,14 @@ pub fn int_key(key: &RefKey) -> Option<i64> {
     key.as_int()
 }
 
+/// An untrusted key as this build's host key ([`HostKey`], `TICKETS_KEY_TYPE`), canonical
+/// spellings only: an integer as [`int_key`] reads it, a UUID lowercase and hyphenated, a ULID in
+/// one case.
+#[must_use]
+pub fn host_key(key: &RefKey) -> Option<HostKey> {
+    keys::host(key)
+}
+
 /// The host row an `{alias, key}` pair names (the PHP `MorphAliases::resolve`).
 ///
 /// # Errors
@@ -522,8 +544,7 @@ pub(crate) async fn resolve(kind: Kind, alias: &str, key: &RefKey) -> Result<Box
         alias: alias.to_owned(),
         key: Some(key.to_string()),
     };
-    let id = int_key(key).ok_or_else(missing)?;
-    party.find(id).await?.ok_or_else(missing)
+    party.find(key).await?.ok_or_else(missing)
 }
 
 /// The alias `reference`'s type has in `kind`'s list.
@@ -551,12 +572,9 @@ pub(crate) fn type_of(kind: Kind, morph: &str) -> Option<Arc<dyn PartyType>> {
 /// Loads `reference` through the first list that knows its type (assignables first, so an
 /// assignee's own name and notifiables apply).
 pub(crate) async fn load(reference: &ModelRef) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
-    let Some(id) = int_key(&reference.id) else {
-        return Ok(None);
-    };
     for kind in [Kind::Assignables, Kind::Requesters, Kind::Watchables, Kind::Projects] {
         if let Some(party) = type_of(kind, &reference.kind) {
-            return party.find(id).await;
+            return party.find(&reference.id).await;
         }
     }
     Ok(None)
@@ -571,11 +589,8 @@ pub(crate) fn is_known(reference: &ModelRef) -> bool {
 
 /// Loads `reference` as an assignee.
 pub(crate) async fn load_assignee(reference: &ModelRef) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
-    let Some(id) = int_key(&reference.id) else {
-        return Ok(None);
-    };
     match type_of(Kind::Assignables, &reference.kind) {
-        Some(party) => party.find(id).await,
+        Some(party) => party.find(&reference.id).await,
         None => Ok(None),
     }
 }
@@ -623,13 +638,10 @@ pub async fn can_be_agent(reference: &ModelRef) -> bool {
 
 /// The reference prefix of a registered project (`None`: not a registered project, or no row).
 pub(crate) async fn project_prefix(reference: &ModelRef) -> Result<Option<String>, TicketsError> {
-    let Some(id) = int_key(&reference.id) else {
-        return Ok(None);
-    };
     let Some(party) = type_of(Kind::Projects, &reference.kind) else {
         return Ok(None);
     };
-    Ok(party.find(id).await?.and_then(|row| row.prefix()))
+    Ok(party.find(&reference.id).await?.and_then(|row| row.prefix()))
 }
 
 /// The assignee `reference` names, once it is a registered, eligible assignee (the PHP

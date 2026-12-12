@@ -8,8 +8,8 @@ use serde_json::json;
 use crate::enums::ActivityType;
 use crate::error::TicketsError;
 use crate::events::{GuestConverted, TicketRequesterChanged};
+use crate::keys;
 use crate::models::{Ticket, TicketGuest, TicketWatcher};
-use crate::parties::int_key;
 use crate::support::{activity, actor, guests, locks, outbox};
 
 /// Moves a guest's tickets and watches to a user and deletes the guest (the PHP
@@ -22,21 +22,27 @@ impl ConvertGuest {
     ///
     /// # Errors
     ///
-    /// [`TicketsError::InvalidAssignee`] for a user reference without an integer key, or a
+    /// [`TicketsError::InvalidAssignee`] for a user reference whose key isn't a canonical host key, or a
     /// database error.
     pub async fn execute(&self, guest: TicketGuest, user: ModelRef, by: Option<ModelRef>) -> Result<u64, TicketsError> {
         let by = actor::resolve(by, false);
-        let user_id = int_key(&user.id).ok_or_else(|| TicketsError::InvalidAssignee {
+        let user_id = keys::host(&user.id).ok_or_else(|| TicketsError::InvalidAssignee {
             key_message: "assignee.not_an_assignee",
             class: crate::parties::basename(&user),
         })?;
         locks::transaction(async move || {
             let morph = <TicketGuest as Model>::META.morph;
-            let from = json!({"type": morph, "id": guest.id});
+            let from = json!({"type": morph, "id": keys::ticket_json(&guest.id)});
+            // A guest's key as the requester and watcher columns hold it (the boot keeps guests
+            // out of a build whose two key types differ).
+            let guest_id = keys::guest_host(&guest.id).ok_or_else(|| TicketsError::InvalidAssignee {
+                key_message: "assignee.not_an_assignee",
+                class: crate::parties::basename(&user),
+            })?;
             let to = activity::reference(&user);
             let tickets = Ticket::query()
                 .filter(Ticket::requester_type.eq(morph.to_owned()))
-                .filter(Ticket::requester_id.eq(guest.id))
+                .filter(Ticket::requester_id.eq(guest_id))
                 .order_by(Ticket::id.asc())
                 .lock_for_update()
                 .get()
@@ -64,7 +70,7 @@ impl ConvertGuest {
                 })
                 .await?;
             }
-            Box::pin(move_watches(&guest, &user, user_id)).await?;
+            Box::pin(move_watches(guest_id, &user, user_id)).await?;
             let identifying: Vec<String> = guests::fields()?
                 .values()
                 .filter(|field| field.identifying)
@@ -96,10 +102,10 @@ impl ConvertGuest {
 
 /// Inserts the user's watch unless it exists, then drops the guest's (never check-then-repoint:
 /// another session may add the user meanwhile).
-async fn move_watches(guest: &TicketGuest, user: &ModelRef, user_id: i64) -> Result<(), TicketsError> {
+async fn move_watches(guest_id: keys::HostKey, user: &ModelRef, user_id: keys::HostKey) -> Result<(), TicketsError> {
     let watches = TicketWatcher::query()
         .filter(TicketWatcher::watcher_type.eq(<TicketGuest as Model>::META.morph.to_owned()))
-        .filter(TicketWatcher::watcher_id.eq(guest.id))
+        .filter(TicketWatcher::watcher_id.eq(guest_id))
         .lock_for_update()
         .get()
         .await?;

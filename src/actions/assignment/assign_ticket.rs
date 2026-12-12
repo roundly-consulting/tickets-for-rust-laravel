@@ -9,7 +9,7 @@ use crate::enums::{ActivityType, Automation};
 use crate::error::TicketsError;
 use crate::events::TicketAssigned;
 use crate::models::Ticket;
-use crate::parties::{self, int_key};
+use crate::parties;
 use crate::support::{activity, actor, automation, locks, outbox, watch};
 
 /// Assigns a ticket (the PHP `AssignTicketAction`) and opens a new one.
@@ -33,7 +33,7 @@ impl AssignTicket {
         locks::transaction(async move || {
             let mut ticket = Box::pin(locks::ticket(ticket.id, false)).await?;
             let assignee = Box::pin(parties::assert_assignable(&assignee, &ticket)).await?;
-            let key = int_key(&assignee.id);
+            let key = Some(crate::keys::host_key(&assignee)?);
             if ticket.assignee_type.as_deref() == Some(assignee.kind.as_str()) && ticket.assignee_id == key {
                 return Ok(ticket);
             }
