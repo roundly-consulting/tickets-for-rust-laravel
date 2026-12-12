@@ -97,6 +97,52 @@ jobs:
         working-directory: ${{ github.event.repository.name }}
         run: cargo test --doc --workspace --features "$FEATURES"
 
+  # Host models keyed by UUID or ULID (`uuid-keys` / `ulid-keys`) and tickets keyed by UUID or ULID
+  # (`uuid-ids` / `ulid-ids`), together and alone, on SQLite, PostgreSQL and MySQL.
+  test-keys:
+    name: Key types (${{ matrix.keys }}, ${{ matrix.driver }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        keys: [uuid, ulid]
+        driver: [sqlite, postgres, mysql]
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_DB: testing, POSTGRES_USER: testing, POSTGRES_PASSWORD: secret }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_DATABASE: testing, MYSQL_ROOT_PASSWORD: secret }
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -psecret" --health-interval 2s --health-retries 30
+    env:
+      DB_CONNECTION: ${{ matrix.driver == 'postgres' && 'pgsql' || matrix.driver }}
+      DATABASE_URL: ${{ matrix.driver == 'postgres' && 'postgres://testing:secret@127.0.0.1:5432/testing' || matrix.driver == 'mysql' && 'mysql://root:secret@127.0.0.1:3306/testing' || 'sqlite::memory:' }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: "${{ github.event.repository.name }}", persist-credentials: false }
+      - env: { PRIVATE_REPOS_TOKEN: "${{ secrets.PRIVATE_REPOS_TOKEN }}", SECRETS: "${{ toJSON(secrets) }}" }
+        run: |
+          DEPLOY_KEYS="$(jq -c 'with_entries(select(.key | startswith("DEPLOY_KEY_")))' <<<"$SECRETS")"
+          unset SECRETS
+          export DEPLOY_KEYS
+          bash ${{ github.event.repository.name }}/.github/scripts/checkout-siblings.sh ${{ github.event.repository.name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "${{ github.event.repository.name }}" }
+      - name: Host keys and ticket ids
+        working-directory: ${{ github.event.repository.name }}
+        run: cargo test --workspace --features "${{ matrix.driver }},${{ matrix.keys }}-keys,${{ matrix.keys }}-ids"
+      - name: Host keys alone
+        working-directory: ${{ github.event.repository.name }}
+        run: cargo test --workspace --features "${{ matrix.driver }},${{ matrix.keys }}-keys"
+      - name: Ticket ids alone
+        working-directory: ${{ github.event.repository.name }}
+        run: cargo test --workspace --features "${{ matrix.driver }},${{ matrix.keys }}-ids"
+
   # Real-engine leg: the same tests on PostgreSQL.
   test-pgsql:
     name: PostgreSQL
