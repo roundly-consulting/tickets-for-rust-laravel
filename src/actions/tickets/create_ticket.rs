@@ -98,7 +98,7 @@ impl CreateTicket {
                 project_type: project_type.clone(),
                 project_id: project_id,
                 channel: channel.clone(),
-                due_at: data.due_at,
+                due_at: data.due_at.map(crate::support::dates::whole_second),
                 last_activity_at: Some(now),
                 guest_access_version: 1_i64,
                 meta: if data.meta.is_empty() {

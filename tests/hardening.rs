@@ -881,3 +881,46 @@ async fn a_projects_relations_hide_deleted_rows(app: Application) -> laravel::Re
     );
     Ok(())
 }
+
+// Chat review C: a whole-day upper bound ended at 23:59:59, missing a row stored later in that
+// second (Laravel Rust keeps sub-second timestamps); a new ticket's due date kept its fraction.
+#[laravel::test(app = common::create)]
+async fn a_whole_day_upper_bound_takes_the_last_second(app: Application) -> laravel::Result<()> {
+    let late: laravel::time::Timestamp = "2026-01-05T23:59:59.600Z".parse()?;
+    app.travel_to(late);
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Late")
+        .requester(r(&ada))
+        .due(Some(late))
+        .by(Some(r(&grace)))
+        .create()
+        .await?;
+    let stored = Ticket::query()
+        .find(ticket.id)
+        .await?
+        .ok_or_else(|| laravel::abort_with(500, "missing"))?;
+    assert_eq!(
+        stored.due_at.map(laravel::time::Timestamp::subsec_nanosecond),
+        Some(0),
+        "due_at keeps whole seconds"
+    );
+    // Put the fraction back so the bound is what's tested.
+    laravel::db::table("tickets")
+        .filter(laravel::db::col("id").eq(ticket.id))
+        .update(laravel::db::Values::new().set("due_at", late))
+        .await?;
+    let agent = Viewer::user(r(&grace)).await;
+    for query in ["filter[created_to]=2026-01-05", "filter[due_to]=2026-01-05"] {
+        let found = Box::pin(index::tickets(query, &agent, true)).await?.count().await?;
+        assert_eq!(found, 1, "{query}");
+    }
+    let found = Box::pin(index::tickets("filter[created_to]=2026-01-04", &agent, true))
+        .await?
+        .count()
+        .await?;
+    assert_eq!(found, 0);
+    Ok(())
+}

@@ -35,16 +35,18 @@ pub(crate) fn parse(text: &str) -> Option<Timestamp> {
     None
 }
 
-/// Parses a date-only filter bound: its start of day (`from`) or end of day (`to`).
+/// Parses a date-only filter bound: its start of day (`from`) or its last instant (`to`).
 pub(crate) fn day_bound(text: &str, end: bool) -> Option<Timestamp> {
     let text = text.trim();
     if let Ok(date) = text.parse::<Date>() {
         let zoned = date.to_zoned_datetime(TimeZone::UTC).ok()?;
         return if end {
+            // The last instant of the day: rows keep sub-second timestamps, so a bound at
+            // 23:59:59 would miss one stored later in that second (Carbon's `endOfDay`).
             zoned
                 .checked_add(laravel::time::Span::new().days(1))
                 .ok()
-                .map(|next| Timestamp::from_second(next.timestamp().as_second() - 1).unwrap_or(next.timestamp()))
+                .map(|next| next.timestamp() - laravel::time::SignedDuration::from_nanos(1))
         } else {
             Some(zoned.timestamp())
         };
