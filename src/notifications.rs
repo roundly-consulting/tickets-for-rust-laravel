@@ -704,7 +704,7 @@ async fn compose(
         kind: job.kind,
         recipient: job.recipient.clone(),
         email: Box::pin(parties::mail_address(&job.recipient)).await,
-        subject,
+        subject: mail_text::one_line(&subject),
         greeting,
         lines,
         action,

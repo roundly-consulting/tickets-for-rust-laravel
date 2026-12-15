@@ -126,3 +126,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - A date-only `created_to` / `due_to` filter (and a whole-day date-time field filter) runs to the
   last instant of the day, so a row stored later in its last second matches; a new ticket's
   `due_at` keeps whole seconds, as `set_due_date` does.
+- A ticket subject with line breaks no longer stops its notification mails: the mail subject
+  puts each run of control characters on one line as a space.

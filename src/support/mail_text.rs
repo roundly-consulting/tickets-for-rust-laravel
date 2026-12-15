@@ -58,6 +58,26 @@ pub fn limit(text: &str, limit: usize) -> String {
     format!("{}...", cut.trim_end())
 }
 
+/// `text` on one line: each run of control characters (line breaks, tabs) becomes one space, as
+/// a mail header can't carry them. Stored text keeps them.
+#[must_use]
+pub fn one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut gap = false;
+    for c in text.chars() {
+        if c.is_control() {
+            if !gap {
+                out.push(' ');
+            }
+            gap = true;
+        } else {
+            out.push(c);
+            gap = false;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

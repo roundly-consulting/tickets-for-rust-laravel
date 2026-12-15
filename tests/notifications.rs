@@ -230,3 +230,32 @@ async fn switched_off_nothing_is_sent(app: Application) -> laravel::Result<()> {
 fn off() -> Application {
     common::configure_with(&[("TICKETS_NOTIFICATIONS_OFF", "created,replied")]).create()
 }
+
+// Chat review A: a subject with a line break reached the mail subject, which the mailer refuses.
+#[laravel::test(app = common::create)]
+async fn a_subject_with_line_breaks_is_still_mailed(app: Application) -> laravel::Result<()> {
+    let mails = mail::fake();
+    app.swap_as(Arc::new(MailTicketNotifier) as Arc<dyn TicketNotifier>);
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Printer\r\non\tfire")
+        .requester(r(&ada))
+        .by(Some(r(&ada)))
+        .create()
+        .await?;
+    assert_eq!(ticket.subject, "Printer\r\non\tfire", "stored as given");
+    tickets()
+        .for_ticket(&ticket)
+        .by(Some(r(&grace)))
+        .reply(ReplyData::new("Hello."), None)
+        .await?;
+    mails.assert_sent_where::<TicketNotification>(|mail| {
+        mail.mailable().kind == NotificationType::Replied
+            && mail.mailable().email.as_deref() == Some("ada@example.com")
+            && !mail.mailable().subject.chars().any(char::is_control)
+            && mail.mailable().subject.contains("Printer on fire")
+    });
+    Ok(())
+}
