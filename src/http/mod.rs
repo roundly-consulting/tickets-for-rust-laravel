@@ -24,6 +24,7 @@ use laravel::http::middleware::Throttle;
 use laravel::http::{Json, Middleware, Next, Request, Response, UploadedFile};
 use laravel::model::Model;
 use laravel::routing::{Params, Router};
+use laravel::validation::ValidationError;
 use media_library_for_rust_laravel::data::AddMedia;
 use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 use serde_json::{Map, Value, json};
@@ -363,11 +364,23 @@ pub(crate) async fn find_ticket(reference: &str, with_trashed: bool) -> Result<T
 }
 
 async fn uploads(request: &Request, key: &str) -> Result<Vec<AddMedia>, TicketsError> {
-    let files: Files = request.validate().await.unwrap_or_default();
+    // An upload that doesn't parse (a single file under `attachments`, text under `file`) is a
+    // 422 on its field, as PHP's `array`/`file` rules answer; never a silently dropped file.
+    let files: Files = match request.validate().await {
+        Ok(files) => files,
+        Err(ValidationError::Invalid(found)) => {
+            let mut keyed = crate::error::FieldErrors::new();
+            for (name, messages) in found.errors() {
+                keyed.insert(name.clone(), messages.clone());
+            }
+            return Err(TicketsError::Validation(keyed));
+        }
+        Err(ValidationError::Failed(error)) => return Err(TicketsError::lift(error)),
+    };
     let list = if key == "file" {
         files.file.into_iter().collect()
     } else {
-        files.attachments
+        files.attachments.unwrap_or_default()
     };
     if list.len() > MAX_FILES {
         return Err(TicketsError::invalid(
@@ -394,7 +407,7 @@ async fn uploads(request: &Request, key: &str) -> Result<Vec<AddMedia>, TicketsE
 #[validate(anyone)]
 struct Files {
     #[serde(default)]
-    attachments: Vec<UploadedFile>,
+    attachments: Option<Vec<UploadedFile>>,
     file: Option<UploadedFile>,
 }
 

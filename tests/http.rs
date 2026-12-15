@@ -1020,3 +1020,53 @@ async fn invalid_input_names_each_field(app: Application) -> laravel::Result<()>
     assert!(wrong.is_empty(), "{wrong:#?}");
     Ok(())
 }
+
+// Chat review B: an upload that didn't parse (one file under `attachments`, no `[]`) was
+// dropped and the reply answered 201; PHP answers 422.
+#[laravel::test(app = create)]
+async fn an_upload_that_does_not_parse_is_refused(app: Application) -> laravel::Result<()> {
+    use laravel::http::client::Attachment;
+    laravel::storage::fake("local")?;
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Uploads")
+        .requester(r(&ada))
+        .by(Some(r(&grace)))
+        .create()
+        .await?;
+    let base = format!("/api/tickets/{}", ticket.reference);
+    let single = app
+        .post(format!("{base}/replies"))
+        .header("accept", "application/json")
+        .form([("body", "One file.")])
+        .attach("attachments", Attachment::from_data(b"log".to_vec(), "log.txt"))
+        .acting_as(&grace)
+        .await;
+    let body: Value = serde_json::from_str(&single.text()).unwrap_or(Value::Null);
+    assert_eq!(single.status().as_u16(), 422, "{body}");
+    assert!(body["errors"]["attachments"].is_array(), "{body}");
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "POST",
+        &format!("{base}/attachments"),
+        json!({"file": "not a file"}),
+    )
+    .await;
+    assert_eq!(status, 422, "{body}");
+    assert!(body["errors"]["file"].is_array(), "{body}");
+    let (status, body) = call(
+        &app,
+        Some(&grace),
+        "POST",
+        &format!("{base}/replies"),
+        json!({"body": "No files.", "attachments": null}),
+    )
+    .await;
+    assert_eq!(status, 201, "{body}");
+    let (status, body) = call(&app, Some(&grace), "GET", &format!("{base}/attachments"), Value::Null).await;
+    assert_eq!(body["data"].as_array().map(Vec::len), Some(0), "{status} {body}");
+    Ok(())
+}

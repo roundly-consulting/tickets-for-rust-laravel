@@ -128,3 +128,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   `due_at` keeps whole seconds, as `set_due_date` does.
 - A ticket subject with line breaks no longer stops its notification mails: the mail subject
   puts each run of control characters on one line as a space.
+- An upload that doesn't parse (one file under `attachments` without `[]`, text under `file`)
+  is a 422 on its field, as in PHP, instead of a 201 that dropped the file.
