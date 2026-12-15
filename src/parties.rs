@@ -129,28 +129,31 @@ pub trait TicketProject: Model<Key = HostKey> {
             .filter(Ticket::kept())
     }
 
-    /// The project's own categories (the PHP `ticketCategories`).
+    /// The project's own categories, kept ones only (the PHP `ticketCategories`).
     fn ticket_categories(&self) -> laravel::db::Builder<crate::models::TicketCategory> {
         use crate::models::TicketCategory;
         TicketCategory::query()
             .filter(TicketCategory::project_type.eq(Some(Self::META.morph.to_owned())))
             .filter(TicketCategory::project_id.eq(Some(*Self::META.key.get(self))))
+            .filter(TicketCategory::kept())
     }
 
-    /// The project's own fields (the PHP `ticketFields`).
+    /// The project's own fields, kept ones only (the PHP `ticketFields`).
     fn ticket_fields(&self) -> laravel::db::Builder<crate::models::TicketField> {
         use crate::models::TicketField;
         TicketField::query()
             .filter(TicketField::project_type.eq(Some(Self::META.morph.to_owned())))
             .filter(TicketField::project_id.eq(Some(*Self::META.key.get(self))))
+            .filter(TicketField::kept())
     }
 
-    /// The project's own tags (the PHP `ticketTags`).
+    /// The project's own tags, kept ones only (the PHP `ticketTags`).
     fn ticket_tags(&self) -> laravel::db::Builder<crate::models::TicketTag> {
         use crate::models::TicketTag;
         TicketTag::query()
             .filter(TicketTag::project_type.eq(Some(Self::META.morph.to_owned())))
             .filter(TicketTag::project_id.eq(Some(*Self::META.key.get(self))))
+            .filter(TicketTag::kept())
     }
 
     /// The manager scoped to this project (the PHP `ticketing`).

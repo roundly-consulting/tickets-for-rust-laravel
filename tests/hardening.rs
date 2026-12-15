@@ -832,3 +832,52 @@ async fn a_long_tag_name_finds_its_tag_again(app: Application) -> laravel::Resul
     assert_eq!(tickets_for_rust_laravel::TicketTag::query().count().await?, 1);
     Ok(())
 }
+
+// Chat review D: a project's own categories, fields and tags listed deleted rows.
+#[laravel::test(app = common::create)]
+async fn a_projects_relations_hide_deleted_rows(app: Application) -> laravel::Result<()> {
+    use tickets_for_rust_laravel::TicketProject;
+    let _ = app;
+    let acme = common::project("Acme", "SUP").await?;
+    let project = Some(ModelRef::of(&acme));
+    let category = tickets()
+        .categories()
+        .make("Hardware")
+        .project(project.clone())
+        .create()
+        .await?;
+    let field = tickets()
+        .fields()
+        .make("serial", tickets_for_rust_laravel::enums::FieldType::Text)
+        .project(project.clone())
+        .define()
+        .await?;
+    let tag = tickets()
+        .tags()
+        .create(TagData {
+            name: "vip".to_owned(),
+            color: None,
+            project: project.clone(),
+        })
+        .await?;
+    assert_eq!(
+        (
+            acme.ticket_categories().count().await?,
+            acme.ticket_fields().count().await?,
+            acme.ticket_tags().count().await?
+        ),
+        (1, 1, 1)
+    );
+    tickets().categories().delete(&category, None).await?;
+    tickets().fields().delete(&field).await?;
+    tickets().tags().delete(&tag).await?;
+    assert_eq!(
+        (
+            acme.ticket_categories().count().await?,
+            acme.ticket_fields().count().await?,
+            acme.ticket_tags().count().await?
+        ),
+        (0, 0, 0)
+    );
+    Ok(())
+}

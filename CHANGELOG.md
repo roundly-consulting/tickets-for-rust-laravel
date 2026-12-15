@@ -121,3 +121,5 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 - Removed the unused `TICKETS_REGISTER_POLICY` and `TICKETS_ACTOR_GUARD` settings; `Flag`
   defaults are typed (`Flag(true)`), so `Flag` no longer converts from text with a panic; rustdoc
   of the guest link, `TicketHandle::update` and `acting_as` corrected.
+- `TicketProject::ticket_categories()`, `ticket_fields()` and `ticket_tags()` hide deleted rows,
+  as PHP's relations do.
