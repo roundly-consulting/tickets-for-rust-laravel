@@ -63,6 +63,8 @@ pub struct Member {
     pub updated_at: Option<Timestamp>,
 }
 
+impl tickets_for_rust_laravel::SoftDeletable for Member {}
+
 impl TicketParty for Member {}
 
 impl TicketAssignee for Member {
@@ -82,6 +84,8 @@ pub struct Project {
     pub created_at: Option<Timestamp>,
     pub updated_at: Option<Timestamp>,
 }
+
+impl tickets_for_rust_laravel::SoftDeletable for Project {}
 
 impl TicketProject for Project {
     fn ticket_reference_prefix(&self) -> String {

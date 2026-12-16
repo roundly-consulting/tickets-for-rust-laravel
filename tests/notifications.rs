@@ -259,3 +259,43 @@ async fn a_subject_with_line_breaks_is_still_mailed(app: Application) -> laravel
     });
     Ok(())
 }
+
+/// A trashed requester or assignee is told nothing: PHP reads them through `morphTo`, which the
+/// `SoftDeletes` scope narrows.
+#[laravel::test(app = notified)]
+async fn trashed_people_are_not_notified(app: Application) -> laravel::Result<()> {
+    let captured = Arc::new(Captured::default());
+    app.swap_as(captured.clone() as Arc<dyn TicketNotifier>);
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let cy = common::user("Cy", true).await?;
+    let ticket = tickets()
+        .make()
+        .subject("Printer")
+        .requester(r(&ada))
+        .by(Some(r(&ada)))
+        .create()
+        .await?;
+    let mut handle = tickets().for_ticket(&ticket).by(Some(r(&cy)));
+    handle.assign(r(&grace)).await?;
+    let told = |who: &common::User| {
+        captured
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(notification, _)| notification.recipient == r(who))
+            .count()
+    };
+    handle.reply(ReplyData::new("On it."), None).await?;
+    handle.note(ReplyData::new("Roller worn out.")).await?;
+    assert!(told(&ada) > 0 && told(&grace) > 0);
+
+    common::trash(&ada).await?;
+    common::trash(&grace).await?;
+    captured.0.lock().unwrap().clear();
+    handle.reply(ReplyData::new("Still on it."), None).await?;
+    handle.note(ReplyData::new("New roller ordered.")).await?;
+    assert_eq!((told(&ada), told(&grace)), (0, 0));
+    Ok(())
+}

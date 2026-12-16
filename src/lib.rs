@@ -54,6 +54,9 @@ pub use models::{
 pub use operation::{Acting, Operation, Outcome};
 /// For hosts implementing the package's contracts (`TicketsGate`, `AgentScope`, …).
 pub use package_toolkit_for_rust_laravel::async_trait;
+/// The host-model soft-delete hook every [`TicketParty`] and [`TicketProject`] implements
+/// (`impl SoftDeletable for User {}`, or `const DELETED_AT` for a soft-deleted model).
+pub use package_toolkit_for_rust_laravel::database::SoftDeletable;
 /// Host references, as the API takes them.
 pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 pub use parties::{TicketAssignee, TicketParty, TicketProject};

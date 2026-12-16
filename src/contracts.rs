@@ -28,7 +28,16 @@ impl AssignmentStrategy for CategoryDefaultStrategy {
         let Some(category) = category_of(ticket).await? else {
             return Ok(None);
         };
-        crate::support::tree::nearest(&category, TicketCategory::default_assignee).await
+        // PHP reads each node's `defaultAssignee` through `morphTo`: a default assignee whose row
+        // is gone or trashed is `null` there, so the walk goes on to the ancestors.
+        for node in Box::pin(crate::support::tree::chain(&category)).await? {
+            if let Some(assignee) = node.default_assignee()
+                && !Box::pin(crate::parties::is_gone(&assignee)).await
+            {
+                return Ok(Some(assignee));
+            }
+        }
+        Ok(None)
     }
 }
 

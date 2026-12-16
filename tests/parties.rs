@@ -32,6 +32,8 @@ pub struct Squad {
     pub updated_at: Option<laravel::time::Timestamp>,
 }
 
+impl package_toolkit_for_rust_laravel::database::SoftDeletable for Squad {}
+
 impl TicketParty for Squad {}
 
 impl TicketAssignee for Squad {}
@@ -132,5 +134,52 @@ async fn trait_defaults_and_a_watcher_list_apply(app: Application) -> laravel::R
         .acting_as(&grace)
         .await;
     assert_eq!(member.status().as_u16(), 201, "{}", member.text());
+    Ok(())
+}
+
+/// A trashed host row reads as gone wherever PHP loads it through `morphTo` or `query()`, which
+/// the `SoftDeletes` scope narrows: no display name, a null person in the resources, and a
+/// category's trashed default assignee gives way to the nearest ancestor's.
+#[laravel::test(app = custom)]
+async fn trashed_hosts_read_as_gone(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let ada = common::user("Ada", false).await?;
+    let grace = common::user("Grace", true).await?;
+    let cy = common::user("Cy", true).await?;
+    let hardware = tickets()
+        .categories()
+        .make("Hardware")
+        .defaults(None, Some(r(&cy)), None)
+        .create()
+        .await?;
+    let printers = tickets()
+        .categories()
+        .make("Printers")
+        .under(Some(hardware.id))
+        .defaults(None, Some(r(&grace)), None)
+        .create()
+        .await?;
+    let viewer = tickets_for_rust_laravel::resources::Viewer::user(r(&cy)).await;
+    assert_eq!(parties::display_name(&r(&grace)).await.as_deref(), Some("Grace"));
+    assert_ne!(
+        tickets_for_rust_laravel::resources::person(Some(&r(&grace)), &viewer, true).await,
+        serde_json::Value::Null
+    );
+
+    common::trash(&grace).await?;
+    assert_eq!(parties::display_name(&r(&grace)).await, None);
+    assert_eq!(
+        tickets_for_rust_laravel::resources::person(Some(&r(&grace)), &viewer, true).await,
+        serde_json::Value::Null
+    );
+    let ticket = tickets()
+        .make()
+        .subject("Paper jam")
+        .requester(r(&ada))
+        .category(Some(printers.id))
+        .by(Some(r(&ada)))
+        .create()
+        .await?;
+    assert_eq!(ticket.assignee(), Some(r(&cy)));
     Ok(())
 }

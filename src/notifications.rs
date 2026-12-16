@@ -258,8 +258,13 @@ async fn resolve(
     recipients
 }
 
-fn requester(ticket: &Ticket) -> Vec<ModelRef> {
-    vec![ticket.requester()]
+/// The requester, unless its row is gone or trashed (PHP's `morphTo` reads `null`).
+async fn requester(ticket: &Ticket) -> Vec<ModelRef> {
+    let requester = ticket.requester();
+    if Box::pin(parties::is_gone(&requester)).await {
+        return Vec::new();
+    }
+    vec![requester]
 }
 
 async fn named_by(assignee: &ModelRef) -> Vec<ModelRef> {
@@ -314,7 +319,7 @@ pub mod recipients {
 
     /// The requester, for the receipt of a ticket they filed.
     pub async fn created(ticket: &Ticket) -> Vec<ModelRef> {
-        resolve(ticket, requester(ticket), false, None).await
+        resolve(ticket, Box::pin(requester(ticket)).await, false, None).await
     }
 
     /// Whoever the new assignee names.
@@ -326,7 +331,7 @@ pub mod recipients {
     /// requester side's reaches the assignee and the agents watching.
     pub async fn replied(ticket: &Ticket, role: AuthorRole, actor: Option<&ModelRef>) -> Vec<ModelRef> {
         let candidates = if matches!(role, AuthorRole::Agent | AuthorRole::System) {
-            let mut list = requester(ticket);
+            let mut list = Box::pin(requester(ticket)).await;
             list.extend(Box::pin(watchers(ticket, Some(false))).await);
             list
         } else {
@@ -378,7 +383,7 @@ pub mod recipients {
 
     /// Resolved, closed or reopened: the requester and every watcher.
     pub async fn status_changed(ticket: &Ticket, actor: Option<&ModelRef>) -> Vec<ModelRef> {
-        let mut candidates = requester(ticket);
+        let mut candidates = Box::pin(requester(ticket)).await;
         candidates.extend(Box::pin(watchers(ticket, None)).await);
         resolve(ticket, candidates, false, actor).await
     }
@@ -390,7 +395,7 @@ pub mod recipients {
 
     /// A merge: the source's requester.
     pub async fn merged(source: &Ticket, actor: Option<&ModelRef>) -> Vec<ModelRef> {
-        resolve(source, requester(source), false, actor).await
+        resolve(source, Box::pin(requester(source)).await, false, actor).await
     }
 }
 

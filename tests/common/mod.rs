@@ -22,6 +22,7 @@ use lifecycle_for_rust_laravel::LifecycleServiceProvider;
 use likes_for_rust_laravel::LikesServiceProvider;
 use media_library_for_rust_laravel::MediaLibraryServiceProvider;
 use package_toolkit_for_rust_laravel::async_trait;
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use reports_for_rust_laravel::ReportsServiceProvider;
 use serde_json::Value;
@@ -48,6 +49,11 @@ pub struct User {
     pub remember_token: Option<laravel::auth::RememberToken>,
     pub created_at: Option<laravel::time::Timestamp>,
     pub updated_at: Option<laravel::time::Timestamp>,
+    pub deleted_at: Option<laravel::time::Timestamp>,
+}
+
+impl SoftDeletable for User {
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
 }
 
 impl TicketParty for User {
@@ -77,6 +83,8 @@ pub struct Team {
     pub created_at: Option<laravel::time::Timestamp>,
     pub updated_at: Option<laravel::time::Timestamp>,
 }
+
+impl SoftDeletable for Team {}
 
 impl TicketParty for Team {
     fn ticket_display_name(&self) -> Option<String> {
@@ -114,6 +122,8 @@ pub struct Project {
     pub created_at: Option<laravel::time::Timestamp>,
     pub updated_at: Option<laravel::time::Timestamp>,
 }
+
+impl SoftDeletable for Project {}
 
 impl TicketProject for Project {
     fn ticket_reference_prefix(&self) -> String {
@@ -243,6 +253,15 @@ pub fn create() -> Application {
 
 pub fn r<M: laravel::model::Model<Key = i64>>(model: &M) -> ModelRef {
     ModelRef::new(M::META.morph, *M::META.key.get(model))
+}
+
+/// Soft-deletes `user`, as PHP's `$user->delete()` with `SoftDeletes`.
+pub async fn trash(user: &User) -> laravel::Result<()> {
+    laravel::db::table("users")
+        .filter(laravel::db::col("id").eq(user.id))
+        .update(laravel::db::values! { deleted_at: laravel::time::Timestamp::now() })
+        .await?;
+    Ok(())
 }
 
 pub async fn user(name: &str, agent: bool) -> laravel::Result<User> {

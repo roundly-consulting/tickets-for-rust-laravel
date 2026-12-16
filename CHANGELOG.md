@@ -16,6 +16,14 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   ticket and guest keys and every host morph column are bound and stored lower case, as PHP's `HasUlids` writes
   them. Keys print lower case and still read either case (mixed case is refused). Rows an earlier build stored upper
   case need a one-time `lower(...)` update.
+- Trashed host rows read as gone where PHP loads them through `morphTo` or `query()` (owner Q25): `TicketParty` and
+  `TicketProject` require the toolkit's `SoftDeletable` (re-exported as `tickets_for_rust_laravel::SoftDeletable`), so
+  every host type adds `impl SoftDeletable for User {}`, or `const DELETED_AT: Option<&'static str> =
+  Some("deleted_at")` for a soft-deleted model. A trashed user, team or project then has no display name, renders as
+  `null`, gets no notifications, is refused as an API reference and matches nothing in the index filters, and a
+  category's trashed default assignee gives way to the nearest ancestor's. A registered requester or assignee whose
+  row is gone is no longer notified either. A model the host hands in (assigning through the manager, a project's
+  prefix, the signed-in user's agent check) still counts when trashed, as in PHP.
 
 ### Added
 

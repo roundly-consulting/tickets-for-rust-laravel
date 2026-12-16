@@ -19,6 +19,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use laravel::model::Model;
 use package_toolkit_for_rust_laravel::async_trait;
+use package_toolkit_for_rust_laravel::database::{SoftDeletable, query, query_without_trashed};
 use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 use regex::Regex;
 use serde::Serialize;
@@ -29,7 +30,19 @@ use crate::models::{Ticket, TicketGuest};
 
 /// A host model that can be a requester, a watcher or a message author: anything with a name.
 /// The defaults read the `name` and `email` columns.
-pub trait TicketParty: Model<Key = HostKey> + Serialize {
+///
+/// It builds on the toolkit's [`SoftDeletable`]: a model whose impl names a `DELETED_AT` column
+/// reads as gone once trashed (no name, a null person in the resources, no notifications), as
+/// PHP's `morphTo` with `SoftDeletes` does.
+///
+/// ```ignore
+/// impl SoftDeletable for User {
+///     const DELETED_AT: Option<&'static str> = Some("deleted_at"); // or `impl SoftDeletable for User {}`
+/// }
+///
+/// impl TicketParty for User {}
+/// ```
+pub trait TicketParty: Model<Key = HostKey> + SoftDeletable + Serialize {
     /// The name shown on tickets (`name`, else none).
     fn ticket_display_name(&self) -> Option<String> {
         column_text(self, "name")
@@ -117,8 +130,9 @@ pub trait TicketAssignee: TicketParty {
 }
 
 /// A host model that groups tickets: a project, a product, a client account. Tickets keep a
-/// reference sequence per project, prefixed with its key (`SUP-42`).
-pub trait TicketProject: Model<Key = HostKey> {
+/// reference sequence per project, prefixed with its key (`SUP-42`). Like [`TicketParty`] it
+/// builds on the toolkit's [`SoftDeletable`].
+pub trait TicketProject: Model<Key = HostKey> + SoftDeletable {
     /// The prefix: an upper-case letter, then up to nine upper-case letters or digits.
     fn ticket_reference_prefix(&self) -> String;
 
@@ -200,8 +214,23 @@ pub(crate) trait LoadedParty: Send + Sync {
 #[async_trait]
 pub(crate) trait PartyType: Send + Sync {
     fn morph(&self) -> &'static str;
-    /// The row `key` names, `None` for a key of another type or spelling.
-    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>>;
+    /// The live row `key` names (trashed rows hidden, as PHP's `query()` and `morphTo`), `None`
+    /// for a key of another type or spelling.
+    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+        self.find_with(key, false).await
+    }
+    /// The row `key` names, trashed too with `with_trashed`: the model a PHP caller hands in
+    /// itself (an assignee, a project, the signed-in user), which no scope filters.
+    async fn find_with(&self, key: &RefKey, with_trashed: bool) -> laravel::Result<Option<Box<dyn LoadedParty>>>;
+}
+
+/// `M`'s rows, trashed ones hidden unless `with_trashed`.
+fn rows<M: SoftDeletable>(with_trashed: bool) -> laravel::db::Builder<M> {
+    if with_trashed {
+        query::<M>()
+    } else {
+        query_without_trashed::<M>()
+    }
 }
 
 struct Requester<M>(PhantomData<fn() -> M>);
@@ -277,11 +306,11 @@ impl<M: TicketParty> PartyType for Requester<M> {
     fn morph(&self) -> &'static str {
         M::META.morph
     }
-    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find_with(&self, key: &RefKey, with_trashed: bool) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
         let Some(id) = keys::host(key) else {
             return Ok(None);
         };
-        Ok(package_toolkit_for_rust_laravel::database::query::<M>()
+        Ok(rows::<M>(with_trashed)
             .find(id)
             .await?
             .map(|row| Box::new(RequesterRow(row)) as Box<dyn LoadedParty>))
@@ -293,11 +322,11 @@ impl<M: TicketAssignee> PartyType for Assignable<M> {
     fn morph(&self) -> &'static str {
         M::META.morph
     }
-    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find_with(&self, key: &RefKey, with_trashed: bool) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
         let Some(id) = keys::host(key) else {
             return Ok(None);
         };
-        Ok(package_toolkit_for_rust_laravel::database::query::<M>()
+        Ok(rows::<M>(with_trashed)
             .find(id)
             .await?
             .map(|row| Box::new(AssignableRow(row)) as Box<dyn LoadedParty>))
@@ -309,11 +338,11 @@ impl<M: TicketProject> PartyType for Project<M> {
     fn morph(&self) -> &'static str {
         M::META.morph
     }
-    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find_with(&self, key: &RefKey, with_trashed: bool) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
         let Some(id) = keys::host(key) else {
             return Ok(None);
         };
-        Ok(package_toolkit_for_rust_laravel::database::query::<M>()
+        Ok(rows::<M>(with_trashed)
             .find(id)
             .await?
             .map(|row| Box::new(ProjectRow(row)) as Box<dyn LoadedParty>))
@@ -346,11 +375,16 @@ impl PartyType for Guest {
     fn morph(&self) -> &'static str {
         <TicketGuest as Model>::META.morph
     }
-    async fn find(&self, key: &RefKey) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    async fn find_with(&self, key: &RefKey, with_trashed: bool) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
         let Some(id) = keys::ticket(key) else {
             return Ok(None);
         };
-        let Some(guest) = TicketGuest::query().filter(TicketGuest::kept()).find(id).await? else {
+        let guests = if with_trashed {
+            TicketGuest::query()
+        } else {
+            TicketGuest::query().filter(TicketGuest::kept())
+        };
+        let Some(guest) = guests.find(id).await? else {
             return Ok(None);
         };
         let name = Box::pin(crate::support::guests::display_name(&guest)).await;
@@ -590,12 +624,23 @@ pub(crate) fn is_known(reference: &ModelRef) -> bool {
         .any(|kind| type_of(kind, &reference.kind).is_some())
 }
 
-/// Loads `reference` as an assignee.
+/// Loads `reference` as a live assignee (a trashed one reads as gone, as PHP's `morphTo`).
 pub(crate) async fn load_assignee(reference: &ModelRef) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
+    load_assignee_with(reference, false).await
+}
+
+/// Loads `reference` as an assignee, trashed too with `with_trashed`.
+async fn load_assignee_with(reference: &ModelRef, with_trashed: bool) -> laravel::Result<Option<Box<dyn LoadedParty>>> {
     match type_of(Kind::Assignables, &reference.kind) {
-        Some(party) => party.find(&reference.id).await,
+        Some(party) => party.find_with(&reference.id, with_trashed).await,
         None => Ok(None),
     }
+}
+
+/// Whether `reference` names a registered type whose row is gone (deleted, or trashed): PHP's
+/// `morphTo` reads `null` there. An unregistered type can't be checked and reads as present.
+pub(crate) async fn is_gone(reference: &ModelRef) -> bool {
+    is_known(reference) && matches!(Box::pin(load(reference)).await, Ok(None))
 }
 
 /// How a person is named (the PHP `DisplayName`): a guest by its display field, an assignee by
@@ -633,7 +678,15 @@ pub async fn can_be_agent(reference: &ModelRef) -> bool {
     if !registered {
         return true;
     }
-    matches!(Box::pin(load(reference)).await, Ok(Some(party)) if party.can_be_agent())
+    // The user PHP's gate is handed, which no scope filters.
+    let mut loaded = None;
+    for kind in [Kind::Assignables, Kind::Requesters, Kind::Watchables, Kind::Projects] {
+        if let Some(party) = type_of(kind, &reference.kind) {
+            loaded = party.find_with(&reference.id, true).await.ok().flatten();
+            break;
+        }
+    }
+    loaded.is_some_and(|party| party.can_be_agent())
 }
 
 /// The reference prefix of a registered project (`None`: not a registered project, or no row).
@@ -641,7 +694,8 @@ pub(crate) async fn project_prefix(reference: &ModelRef) -> Result<Option<String
     let Some(party) = type_of(Kind::Projects, &reference.kind) else {
         return Ok(None);
     };
-    Ok(party.find(&reference.id).await?.and_then(|row| row.prefix()))
+    // The project PHP's caller hands in, which no scope filters.
+    Ok(party.find_with(&reference.id, true).await?.and_then(|row| row.prefix()))
 }
 
 /// The assignee `reference` names, once it is a registered, eligible assignee (the PHP
@@ -651,7 +705,10 @@ pub(crate) async fn assert_assignable(reference: &ModelRef, ticket: &Ticket) -> 
         key_message: "assignee.not_an_assignee",
         class: basename(reference),
     };
-    let party = Box::pin(load_assignee(reference)).await?.ok_or_else(not_an_assignee)?;
+    // The assignee PHP's caller hands in, which no scope filters (the API resolves it live first).
+    let party = Box::pin(load_assignee_with(reference, true))
+        .await?
+        .ok_or_else(not_an_assignee)?;
     if !party.eligible(ticket).await? {
         return Err(TicketsError::InvalidAssignee {
             key_message: "assignee.ineligible",
@@ -666,10 +723,12 @@ pub(crate) async fn is_assignable(reference: &ModelRef, ticket: &Ticket) -> bool
     Box::pin(assert_assignable(reference, ticket)).await.is_ok()
 }
 
-/// The people an assignee notifies (a team: its members).
+/// The people an assignee notifies (a team: its members); nobody for a registered assignee whose
+/// row is gone or trashed (PHP's `morphTo` reads `null`).
 pub(crate) async fn notifiables(reference: &ModelRef) -> Result<Vec<ModelRef>, TicketsError> {
     match Box::pin(load_assignee(reference)).await? {
         Some(party) => Ok(party.notifiables().await?),
+        None if Box::pin(is_gone(reference)).await => Ok(Vec::new()),
         None => Ok(vec![reference.clone()]),
     }
 }
