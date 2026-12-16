@@ -59,6 +59,10 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 
 ### Fixed
 
+- An at-dispatch listener that runs another ticket action no longer overflows a 2 MiB stack in a debug build
+  (PostgreSQL, Laravel Rust 0.3): the operation dispatcher returns each action's future boxed instead of being one
+  `async fn` whose poll frame held a slot for every action (stack need 2.1 MB → 1.2 MB).
+
 - An API `integer` field (`category_id`, `parent_id`, `position`, …) reads as PHP's
   `FILTER_VALIDATE_INT`: `"05"` is refused, surrounding blanks are fine. A signed guest link
   names its guest by the canonical key only.
