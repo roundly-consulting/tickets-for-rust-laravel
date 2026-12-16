@@ -1,8 +1,8 @@
 //! Links between tickets (the PHP twin's `0009_create_ticket_links_table`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("ticket_links", |table| {
             table.id();

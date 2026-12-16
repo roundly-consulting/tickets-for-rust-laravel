@@ -212,7 +212,7 @@ fn assert_ticket_id(id: TicketId) {
     let text = id.to_string();
     match primary_key_type() {
         "uuid" => assert_eq!((text.len(), text.to_lowercase()), (36, text.clone()), "{text}"),
-        "ulid" => assert_eq!((text.len(), text.to_uppercase()), (26, text.clone()), "{text}"),
+        "ulid" => assert_eq!((text.len(), text.to_lowercase()), (26, text.clone()), "{text}"),
         _ => assert!(text.parse::<i64>().is_ok_and(|id| id > 0), "{text}"),
     }
 }
@@ -471,30 +471,66 @@ async fn the_two_key_types_must_agree_for_comments_and_guests() {
     assert!(without.is_empty(), "{without}");
 }
 
+/// ULID keys are bound and stored lower case, as PHP's `HasUlids` writes them: the ticket's own
+/// key and every host key on it.
+#[cfg(any(feature = "ulid-keys", feature = "ulid-ids"))]
+#[laravel::test(app = keyed)]
+async fn ulid_keys_are_stored_lower_case(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (ada, grace) = (member("Ada", false).await?, member("Grace", true).await?);
+    let acme = create!(Project {
+        name: "Acme",
+        key: "SUP",
+    })
+    .await?;
+    let ticket = tickets()
+        .project(r(&acme))
+        .make()
+        .subject("Printer jam")
+        .requester(r(&ada))
+        .by(Some(r(&grace)))
+        .create()
+        .await?;
+    tickets()
+        .for_ticket(&ticket)
+        .by(Some(r(&grace)))
+        .assign(r(&grace))
+        .await?;
+    let mut columns: Vec<(&str, &str)> = Vec::new();
+    if primary_key_type() == "ulid" {
+        columns.extend([("tickets", "id"), ("ticket_activities", "ticket_id")]);
+    }
+    if host_key_type() == "ulid" {
+        columns.extend([
+            ("members", "id"),
+            ("tickets", "requester_id"),
+            ("tickets", "assignee_id"),
+            ("tickets", "project_id"),
+            ("ticket_activities", "actor_id"),
+        ]);
+    }
+    for (table, column) in columns {
+        let stored: Vec<Option<String>> = laravel::db::table(table).select([column]).pluck(column).await?;
+        let stored: Vec<String> = stored.into_iter().flatten().collect();
+        assert!(!stored.is_empty(), "{table}.{column}");
+        for key in stored {
+            assert_eq!((key.len(), key.to_lowercase()), (26, key.clone()), "{table}.{column}");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(feature = "ulid-ids")]
 mod lower_case_ulids {
-    //! PHP's `HasUlids` stores ULIDs lower case; Laravel Rust binds them upper case. On SQLite a
-    //! keyset walk over such rows can't move past its cursor: it must stop, never repeat a page.
+    //! PHP's `HasUlids` stores ULIDs lower case, and so does this build: a keyset walk over
+    //! lower-case rows moves past its cursor and reaches every row. The "did not move past" guard
+    //! stays for upper-case rows an earlier build left (store them lower case once).
 
-    use laravel::db::{self, col, values};
+    use laravel::db::{self, col};
 
     use super::*;
 
-    /// Re-keys `ticket` (and its attribute values) in lower case, as PHP stores it.
-    async fn lower(ticket: &Ticket) -> laravel::Result<()> {
-        let lower = ticket.id.to_string().to_ascii_lowercase();
-        db::table("attributes")
-            .filter(col("owner_id").eq(ticket.id))
-            .update(values! { owner_id: lower.clone() })
-            .await?;
-        db::table("tickets")
-            .filter(col("id").eq(ticket.id))
-            .update(values! { id: lower })
-            .await?;
-        Ok(())
-    }
-
-    /// Drops the rows pointing at `ticket` by a foreign key, so its key can change.
+    /// Drops the rows pointing at `ticket` by a foreign key, as the PHP-written fixtures had none.
     async fn forget_children(ticket: &Ticket) -> laravel::Result<()> {
         for table in ["ticket_activities", "ticket_watchers", "ticket_tag"] {
             db::table(table).filter(col("ticket_id").eq(ticket.id)).delete().await?;
@@ -502,23 +538,12 @@ mod lower_case_ulids {
         Ok(())
     }
 
-    /// Never a hang: SQLite compares text byte by byte, so the cursor can't move and the walk
-    /// stops with an error; PostgreSQL's (`en_US`) and MySQL's (`_ci`) collations order the cases
-    /// together, so the walk moves on and finishes.
-    fn stopped<T: std::fmt::Debug>(walked: Result<Result<T, TicketsError>, tokio::time::error::Elapsed>) {
-        let on_sqlite = std::env::var("DB_CONNECTION").map_or(true, |connection| connection == "sqlite");
-        match walked {
-            Ok(Err(error)) => assert!(error.to_string().contains("did not move past"), "{error}"),
-            Ok(Ok(_)) if !on_sqlite => {}
-            other => panic!("the walk must stop with an error, got {other:?}"),
-        }
-    }
-
     #[laravel::test(app = keyed)]
-    async fn the_due_sweep_over_lower_case_ulids_stops_instead_of_repeating(app: Application) -> laravel::Result<()> {
+    async fn the_due_sweep_over_lower_case_ulids_reaches_every_ticket(app: Application) -> laravel::Result<()> {
         let start: Timestamp = "2027-01-04T09:00:00Z".parse()?;
         app.travel_to(start);
         let ada = member("Ada", false).await?;
+        let mut keys = Vec::new();
         for subject in ["One", "Two"] {
             let ticket = tickets()
                 .make()
@@ -533,36 +558,44 @@ mod lower_case_ulids {
                 .due(Some(start + SignedDuration::from_hours(1)))
                 .await?;
             forget_children(&ticket).await?;
-            lower(&ticket).await?;
+            keys.push(ticket.id);
         }
         app.travel_to(start + SignedDuration::from_hours(2));
         let manager = tickets();
         let walk = manager.sweep();
-        stopped(tokio::time::timeout(std::time::Duration::from_secs(30), walk).await);
+        tokio::time::timeout(std::time::Duration::from_secs(30), walk)
+            .await
+            .expect("the walk ends")?;
+        for key in keys {
+            let ticket = Ticket::find(key).await?.expect("the ticket");
+            assert!(ticket.overdue_notified_at.is_some(), "{key}");
+        }
         Ok(())
     }
 
     #[laravel::test(app = keyed)]
-    async fn the_orphan_prune_over_lower_case_ulids_stops_instead_of_repeating(
-        app: Application,
-    ) -> laravel::Result<()> {
+    async fn the_orphan_prune_over_lower_case_ulids_reaches_every_ticket(app: Application) -> laravel::Result<()> {
         let _ = &app;
         let ada = member("Ada", false).await?;
         let serial = tickets().fields().make("serial", FieldType::Text).define().await?;
-        let ticket = tickets()
-            .make()
-            .subject("One")
-            .requester(r(&ada))
-            .fields([("serial", json!("SN-1"))])
-            .as_system()
-            .create()
-            .await?;
-        forget_children(&ticket).await?;
-        lower(&ticket).await?;
+        for subject in ["One", "Two"] {
+            let ticket = tickets()
+                .make()
+                .subject(subject)
+                .requester(r(&ada))
+                .fields([("serial", json!("SN-1"))])
+                .as_system()
+                .create()
+                .await?;
+            forget_children(&ticket).await?;
+        }
         tickets().fields().delete(&serial).await?;
         let fields = tickets().fields();
         let walk = fields.prune(true, 1);
-        stopped(tokio::time::timeout(std::time::Duration::from_secs(30), walk).await);
+        let pruned = tokio::time::timeout(std::time::Duration::from_secs(30), walk)
+            .await
+            .expect("the walk ends")?;
+        assert_eq!(pruned, 2);
         Ok(())
     }
 }

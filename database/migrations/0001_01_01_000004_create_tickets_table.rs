@@ -1,8 +1,8 @@
 //! The tickets (the PHP twin's `0004_create_tickets_table`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("tickets", |table| {
             crate::keys::ticket_primary_key(table);

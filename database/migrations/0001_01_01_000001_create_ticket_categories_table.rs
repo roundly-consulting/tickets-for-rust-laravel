@@ -1,8 +1,8 @@
 //! The category tree (the PHP twin's `0001_create_ticket_categories_table`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("ticket_categories", |table| {
             table.id();

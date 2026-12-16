@@ -1,6 +1,7 @@
 use attributes_for_rust_laravel::{AttributeDefinition, AttributeType, HasAttributes, UniqueScope};
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 
 use crate::config::{GuestFieldType, TicketsConfig};
 
@@ -30,6 +31,10 @@ impl TicketGuest {
     pub fn only_trashed() -> laravel::db::Condition {
         Self::deleted_at.is_not_null()
     }
+}
+
+impl SoftDeletable for TicketGuest {
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
 }
 
 impl HasAttributes for TicketGuest {

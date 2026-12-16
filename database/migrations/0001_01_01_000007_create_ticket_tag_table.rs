@@ -1,8 +1,8 @@
 //! The ticket ↔ tag pivot (the PHP twin's `0007_create_ticket_tag_table`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("ticket_tag", |table| {
             crate::keys::ticket_column(table, "ticket_id");

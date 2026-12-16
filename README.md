@@ -28,7 +28,7 @@ same rules, same wire format.
 
 ## Installation
 
-Requires Rust 1.99 and Laravel Rust 0.2.
+Requires Rust 1.99 and Laravel Rust 0.3.
 
 ```bash
 cargo add tickets-for-rust-laravel

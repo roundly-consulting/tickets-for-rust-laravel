@@ -1,5 +1,6 @@
 use laravel::model::{Changes, Draft, Faker, Hooks, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use sluggable_for_rust_laravel::{SlugDefinition, SlugOptions, Sluggable};
 
@@ -55,6 +56,10 @@ impl TicketTag {
             _ => None,
         }
     }
+}
+
+impl SoftDeletable for TicketTag {
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
 }
 
 impl Sluggable for TicketTag {

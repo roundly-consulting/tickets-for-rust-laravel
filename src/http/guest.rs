@@ -288,7 +288,9 @@ pub(crate) fn attachment_url(ticket: &Ticket, viewer: &Viewer, uuid: &str) -> la
             ("media".to_owned(), uuid.to_owned()),
             (
                 "guest".to_owned(),
-                crate::keys::ticket(&viewer.model.id).unwrap_or_default().to_string(),
+                crate::keys::ticket(&viewer.model.id)
+                    .unwrap_or_else(crate::keys::zero_ticket)
+                    .to_string(),
             ),
             ("v".to_owned(), version.to_string()),
         ],
@@ -370,7 +372,8 @@ mod tests {
         } else {
             "0193b6a2-6f1e-7c3a-9d2b-4c5e6f708192"
         };
-        assert_eq!(guest_key(key).map(|id| id.to_string()).as_deref(), Some(key));
+        // A ULID prints lower case, as PHP's `HasUlids` stores it.
+        assert_eq!(guest_key(key).map(|id| id.to_string()), Some(key.to_lowercase()));
         for spelling in ["5", "", " x"] {
             assert_eq!(guest_key(spelling), None, "{spelling}");
         }

@@ -1,9 +1,9 @@
 //! The host fixtures of the PHP twin's test case: users (agents flagged), teams with members,
 //! projects with a reference prefix.
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("users", |table| {
             table.id();

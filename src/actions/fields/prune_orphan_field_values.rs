@@ -18,7 +18,7 @@ impl PruneOrphanFieldValues {
     /// # Errors
     ///
     /// A database error, or [`TicketsError::InvalidConfiguration`] when a page doesn't move past
-    /// the walk's cursor (lower-case ULIDs a PHP host wrote: ULID keys must be stored upper case).
+    /// the walk's cursor (upper-case ULIDs an earlier build left: ULID keys must be stored lower case).
     pub async fn execute(&self, dry_run: bool, chunk: u64) -> Result<u64, TicketsError> {
         let chunk = chunk.max(1);
         let mut pruned = 0;

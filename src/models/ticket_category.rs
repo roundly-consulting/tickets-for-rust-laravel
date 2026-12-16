@@ -1,5 +1,6 @@
 use laravel::model::{Changes, Draft, Faker, Hooks, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use sluggable_for_rust_laravel::{SlugDefinition, SlugOptions, Sluggable};
 use translatable_for_rust_laravel::{HasTranslations, TranslatableColumn, Translations};
@@ -93,6 +94,10 @@ impl HasTranslations for TicketCategory {
     fn translatable() -> Vec<TranslatableColumn<Self>> {
         vec![Self::name.into(), Self::description.into()]
     }
+}
+
+impl SoftDeletable for TicketCategory {
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
 }
 
 impl Sluggable for TicketCategory {

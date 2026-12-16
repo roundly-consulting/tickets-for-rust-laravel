@@ -45,7 +45,7 @@ impl ProjectTickets {
         Ok(Ticket::query()
             .filter(Ticket::kept())
             .filter(Ticket::project_type.eq(kind.unwrap_or_default()))
-            .filter(Ticket::project_id.eq(id.unwrap_or_default())))
+            .filter(Ticket::project_id.eq(id.unwrap_or_else(crate::keys::zero_host))))
     }
 
     /// The project's live ticket `reference`.

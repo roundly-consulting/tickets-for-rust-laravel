@@ -6,6 +6,17 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
 
 ## Unreleased
 
+### Changed
+
+- Builds on Laravel Rust 0.3 (`laravel-rust = "0.3"`); migrations take 0.3's `Transaction`. With the lower crates on
+  0.3, `Ticket`, `TicketGuest`, `TicketCategory` and `TicketTag` implement the toolkit's `SoftDeletable` (the
+  ticket's column moved there from `impl LifecycleSubject`), so attributes skips a trashed ticket's or guest's legacy
+  unique value and sluggable's `find_by_slug` hides trashed categories and tags, as PHP's `SoftDeletes` scope does.
+- ULID keys (`ulid-keys` / `ulid-ids`, owner Q28): `HostKey` and `TicketId` are the toolkit's `LowerUlid`, so
+  ticket and guest keys and every host morph column are bound and stored lower case, as PHP's `HasUlids` writes
+  them. Keys print lower case and still read either case (mixed case is refused). Rows an earlier build stored upper
+  case need a one-time `lower(...)` update.
+
 ### Added
 
 - Tickets with per-project references (`TCK-42`, `SUP-7`), unique under concurrency, on the
@@ -35,8 +46,8 @@ All notable changes to `tickets-for-rust-laravel` are documented in this file. T
   `TICKETS_PRIMARY_KEY_TYPE` names another type, or when the two types differ while the comments
   provider or guests are in use.
 - The keyset walks of `tickets:sweep` and `tickets:prune-fields` stop with an error instead of
-  repeating a page when the ticket keys don't move past the cursor (lower-case ULIDs written by
-  PHP).
+  repeating a page when the ticket keys don't move past the cursor (upper-case ULIDs an earlier
+  build stored).
 
 ### Fixed
 

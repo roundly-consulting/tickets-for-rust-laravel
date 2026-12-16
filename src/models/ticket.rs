@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use lifecycle_for_rust_laravel::{LifecycleSubject, Lifecycles};
 use media_library_for_rust_laravel::data::Visibility;
 use media_library_for_rust_laravel::{HasMedia, MediaBucket, MediaBuckets};
+use package_toolkit_for_rust_laravel::database::SoftDeletable;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 
@@ -213,9 +214,11 @@ impl Ticket {
     }
 }
 
-impl LifecycleSubject for Ticket {
+impl SoftDeletable for Ticket {
     const DELETED_AT: Option<&'static str> = Some("deleted_at");
+}
 
+impl LifecycleSubject for Ticket {
     fn lifecycles(lifecycles: &mut Lifecycles) {
         lifecycles.attach("status", &crate::lifecycle::InUse);
     }
@@ -301,5 +304,5 @@ impl TicketFactory {
 /// A factory's host key: the reference's, else a placeholder (a key of another type can't be
 /// stored).
 fn int_key(reference: &ModelRef) -> HostKey {
-    keys::host(&reference.id).unwrap_or_default()
+    keys::host(&reference.id).unwrap_or_else(keys::zero_host)
 }

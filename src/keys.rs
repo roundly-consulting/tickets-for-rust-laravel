@@ -30,7 +30,7 @@ compile_error!("enable one of the `ulid-ids` and `uuid-ids` features, not both")
 pub type HostKey = i64;
 /// A host model's key (the `ulid-keys` feature).
 #[cfg(feature = "ulid-keys")]
-pub type HostKey = laravel::str::Ulid;
+pub type HostKey = package_toolkit_for_rust_laravel::ulid::LowerUlid;
 /// A host model's key (the `uuid-keys` feature).
 #[cfg(feature = "uuid-keys")]
 pub type HostKey = laravel::str::Uuid;
@@ -42,7 +42,7 @@ pub type HostKey = laravel::str::Uuid;
 pub type TicketId = i64;
 /// A ticket's or guest's key (the `ulid-ids` feature).
 #[cfg(feature = "ulid-ids")]
-pub type TicketId = laravel::str::Ulid;
+pub type TicketId = package_toolkit_for_rust_laravel::ulid::LowerUlid;
 /// A ticket's or guest's key (the `uuid-ids` feature).
 #[cfg(feature = "uuid-ids")]
 pub type TicketId = laravel::str::Uuid;
@@ -210,9 +210,9 @@ pub(crate) fn ref_json(key: &RefKey) -> serde_json::Value {
 }
 
 /// Fails when a keyset page holds a key at or before the walk's cursor `after`: the next page
-/// would repeat this one forever. Laravel Rust binds a ULID upper case while PHP's `HasUlids`
-/// stores it lower case, and a lower-case key compares greater than every upper-case bound, so a
-/// cursor over PHP-written rows never moves.
+/// would repeat this one forever. ULIDs are bound and stored lower case, as PHP's `HasUlids`
+/// writes them; upper-case rows an earlier build left compare below every lower-case bound, so
+/// store them lower case once (`update … set id = lower(id)`).
 pub(crate) fn advanced<'a, K: PartialOrd + std::fmt::Display + 'a>(
     table: &str,
     after: Option<&K>,
@@ -221,11 +221,35 @@ pub(crate) fn advanced<'a, K: PartialOrd + std::fmt::Display + 'a>(
     match after {
         Some(after) if page.into_iter().any(|key| key <= after) => Err(crate::TicketsError::InvalidConfiguration(
             ConfigError::conflict(format!(
-                "Paging [{table}] stopped: the keys did not move past [{after}]. ULID keys must be stored upper case."
+                "Paging [{table}] stopped: the keys did not move past [{after}]. ULID keys must be stored lower case."
             )),
         )),
         _ => Ok(()),
     }
+}
+
+/// The zero key of `key_type` (`0`, the nil UUID, 26 zeros): a key no row holds, for a lookup
+/// that must match nothing or a placeholder (`LowerUlid` has no `Default`).
+fn zero<K: std::str::FromStr>(key_type: &str) -> K {
+    let text = match key_type {
+        "ulid" => "0".repeat(26),
+        "uuid" => "00000000-0000-0000-0000-000000000000".to_owned(),
+        _ => "0".to_owned(),
+    };
+    match text.parse() {
+        Ok(key) => key,
+        Err(_) => unreachable!("the zero key of [{key_type}] parses"),
+    }
+}
+
+/// The zero host key ([`zero`]).
+pub(crate) fn zero_host() -> HostKey {
+    zero(host_key_type())
+}
+
+/// The zero ticket key ([`zero`]).
+pub(crate) fn zero_ticket() -> TicketId {
+    zero(primary_key_type())
 }
 
 /// The host key a factory row gets when none is named: a random positive integer, or a fresh
@@ -237,7 +261,7 @@ pub(crate) fn placeholder_host(fake: &mut laravel::model::Faker) -> HostKey {
     }
     #[cfg(feature = "ulid-keys")]
     {
-        fake.ulid()
+        fake.ulid().into()
     }
     #[cfg(feature = "uuid-keys")]
     {
@@ -255,7 +279,7 @@ pub(crate) fn placeholder_ticket(number: i64) -> TicketId {
     let _ = number;
     #[cfg(feature = "ulid-ids")]
     {
-        laravel::str::ulid()
+        laravel::str::ulid().into()
     }
     #[cfg(feature = "uuid-ids")]
     {
@@ -366,7 +390,8 @@ mod tests {
     fn ulid_host_keys_take_one_case() {
         let spelled = "01HZY3M5Q8V2N4K6R9T0W1X2Y3";
         let parsed = host(&RefKey::String(spelled.into()));
-        assert_eq!(parsed.map(|id| id.to_string()).as_deref(), Some(spelled));
+        // Read in either case, printed (and so bound and stored) lower case, as PHP's `HasUlids`.
+        assert_eq!(parsed.map(|id| id.to_string()), Some(spelled.to_lowercase()));
         assert_eq!(host(&RefKey::String(spelled.to_lowercase())), parsed);
         assert_eq!(host(&RefKey::String("01HZY3M5Q8V2N4K6R9T0w1x2y3".into())), None);
         assert_eq!(host(&RefKey::Int(5)), None);
@@ -389,7 +414,7 @@ mod tests {
         } else {
             "0193b6a2-6f1e-7c3a-9d2b-4c5e6f708192".parse().ok()
         }
-        .unwrap_or_default();
+        .unwrap_or_else(zero_ticket);
         assert_eq!(ticket(&ticket_ref(&id)), Some(id));
         assert_eq!(ticket(&RefKey::Int(5)), None);
         assert_eq!(
