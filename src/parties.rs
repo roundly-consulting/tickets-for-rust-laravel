@@ -612,15 +612,12 @@ pub async fn display_name(reference: &ModelRef) -> Option<String> {
     name.filter(|name| !name.trim().is_empty())
 }
 
-/// The short type name of a reference, for messages (the PHP `class_basename`).
+/// The short type name of a reference, for messages: the toolkit's PHP `class_basename`, after
+/// any Rust path (`a::B`).
 #[must_use]
 pub fn basename(reference: &ModelRef) -> String {
-    reference
-        .kind
-        .rsplit(['\\', ':'])
-        .next()
-        .unwrap_or(&reference.kind)
-        .to_owned()
+    let kind = reference.kind.rsplit(':').next().unwrap_or(&reference.kind);
+    package_toolkit_for_rust_laravel::reference::class_basename(kind).to_owned()
 }
 
 /// Whether `reference` can sign in, and so hold an ability: a guest never can, a registered
