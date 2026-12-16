@@ -76,15 +76,15 @@ features = ["sqlite"]
 
 [dependencies]
 laravel-rust = { version = "0.3", default-features = false, features = ["database"] }
-package-toolkit-for-rust-laravel = { version = "0.1", path = "../package-toolkit-for-rust-laravel", features = ["database"] }
-enums-for-rust-laravel = { version = "0.1", path = "../enums-for-rust-laravel" }
-lifecycle-for-rust-laravel = { version = "0.1", path = "../lifecycle-for-rust-laravel" }
-comments-for-rust-laravel = { version = "0.1", path = "../comments-for-rust-laravel" }
-attributes-for-rust-laravel = { version = "0.1", path = "../attributes-for-rust-laravel" }
-media-library-for-rust-laravel = { version = "0.1", path = "../media-library-for-rust-laravel" }
-query-builder-for-rust-laravel = { version = "0.1", path = "../query-builder-for-rust-laravel" }
-sluggable-for-rust-laravel = { version = "0.1", path = "../sluggable-for-rust-laravel" }
-translatable-for-rust-laravel = { version = "0.1", path = "../translatable-for-rust-laravel" }
+package-toolkit-for-rust-laravel = { version = "0.1", features = ["database"] }
+enums-for-rust-laravel = { version = "0.1" }
+lifecycle-for-rust-laravel = { version = "0.1" }
+comments-for-rust-laravel = { version = "0.1" }
+attributes-for-rust-laravel = { version = "0.1" }
+media-library-for-rust-laravel = { version = "0.1" }
+query-builder-for-rust-laravel = { version = "0.1" }
+sluggable-for-rust-laravel = { version = "0.1" }
+translatable-for-rust-laravel = { version = "0.1" }
 form_urlencoded = "1"
 indexmap = "2"
 regex = "1"
@@ -95,10 +95,10 @@ tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 laravel-rust = { version = "0.3", default-features = false, features = ["database-sqlite"] }
-testing-for-rust-laravel = { version = "0.1", path = "../testing-for-rust-laravel", features = ["schema"] }
-approvals-for-rust-laravel = { version = "0.1", path = "../approvals-for-rust-laravel" }
-likes-for-rust-laravel = { version = "0.1", path = "../likes-for-rust-laravel" }
-reports-for-rust-laravel = { version = "0.1", path = "../reports-for-rust-laravel" }
+testing-for-rust-laravel = { version = "0.1", features = ["schema"] }
+approvals-for-rust-laravel = { version = "0.1" }
+likes-for-rust-laravel = { version = "0.1" }
+reports-for-rust-laravel = { version = "0.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
