@@ -41,7 +41,7 @@ struct HeaderGuard;
 impl RequestGuard for HeaderGuard {
     type User = User;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<User>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<User>> {
         let Some(id) = request.header("x-user").and_then(|id| id.parse::<i64>().ok()) else {
             return Ok(None);
         };

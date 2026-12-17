@@ -28,7 +28,7 @@ same rules, same wire format.
 
 ## Installation
 
-Requires Rust 1.99 and Laravel Rust 0.3.
+Requires Rust 1.99 and Laravel Rust 0.4.
 
 ```bash
 cargo add tickets-for-rust-laravel
@@ -46,7 +46,7 @@ Host models keyed by UUID or ULID take the `uuid-keys` / `ulid-keys` feature (`T
 tickets keyed by UUID or ULID take `uuid-ids` / `ulid-ids` (`TICKETS_PRIMARY_KEY_TYPE`):
 
 ```toml
-tickets-for-rust-laravel = { version = "0.1", features = ["uuid-keys", "uuid-ids"] }
+tickets-for-rust-laravel = { version = "0.2", features = ["uuid-keys", "uuid-ids"] }
 ```
 
 Your app adds those crates' providers too (comments brings approvals, likes and reports along).

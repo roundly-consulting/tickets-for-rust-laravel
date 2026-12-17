@@ -28,9 +28,10 @@ compile_error!("enable one of the `ulid-ids` and `uuid-ids` features, not both")
 /// UUID with the `ulid-keys` / `uuid-keys` feature (`TICKETS_KEY_TYPE`).
 #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
 pub type HostKey = i64;
-/// A host model's key (the `ulid-keys` feature).
+/// A host model's key (the `ulid-keys` feature): the framework's `Ulid`, bound and stored lower
+/// case.
 #[cfg(feature = "ulid-keys")]
-pub type HostKey = package_toolkit_for_rust_laravel::ulid::LowerUlid;
+pub type HostKey = laravel::str::Ulid;
 /// A host model's key (the `uuid-keys` feature).
 #[cfg(feature = "uuid-keys")]
 pub type HostKey = laravel::str::Uuid;
@@ -40,9 +41,10 @@ pub type HostKey = laravel::str::Uuid;
 /// (`TICKETS_PRIMARY_KEY_TYPE`).
 #[cfg(not(any(feature = "ulid-ids", feature = "uuid-ids")))]
 pub type TicketId = i64;
-/// A ticket's or guest's key (the `ulid-ids` feature).
+/// A ticket's or guest's key (the `ulid-ids` feature): the framework's `Ulid`, bound and stored
+/// lower case.
 #[cfg(feature = "ulid-ids")]
-pub type TicketId = package_toolkit_for_rust_laravel::ulid::LowerUlid;
+pub type TicketId = laravel::str::Ulid;
 /// A ticket's or guest's key (the `uuid-ids` feature).
 #[cfg(feature = "uuid-ids")]
 pub type TicketId = laravel::str::Uuid;
@@ -229,7 +231,7 @@ pub(crate) fn advanced<'a, K: PartialOrd + std::fmt::Display + 'a>(
 }
 
 /// The zero key of `key_type` (`0`, the nil UUID, 26 zeros): a key no row holds, for a lookup
-/// that must match nothing or a placeholder (`LowerUlid` has no `Default`).
+/// that must match nothing or a placeholder (`Ulid` has no `Default`).
 fn zero<K: std::str::FromStr>(key_type: &str) -> K {
     let text = match key_type {
         "ulid" => "0".repeat(26),
@@ -261,7 +263,7 @@ pub(crate) fn placeholder_host(fake: &mut laravel::model::Faker) -> HostKey {
     }
     #[cfg(feature = "ulid-keys")]
     {
-        fake.ulid().into()
+        fake.ulid()
     }
     #[cfg(feature = "uuid-keys")]
     {
@@ -279,7 +281,7 @@ pub(crate) fn placeholder_ticket(number: i64) -> TicketId {
     let _ = number;
     #[cfg(feature = "ulid-ids")]
     {
-        laravel::str::ulid().into()
+        laravel::str::ulid()
     }
     #[cfg(feature = "uuid-ids")]
     {
@@ -417,6 +419,15 @@ mod tests {
         .unwrap_or_else(zero_ticket);
         assert_eq!(ticket(&ticket_ref(&id)), Some(id));
         assert_eq!(ticket(&RefKey::Int(5)), None);
+        if cfg!(feature = "ulid-ids") {
+            // One case only: `Ulid`'s own parser would read mixed case.
+            assert_eq!(
+                ticket_text("01HZY3M5Q8V2N4K6R9T0W1X2Y3").map(|id| id.to_string()),
+                Some(id.to_string())
+            );
+            assert_eq!(ticket_text("01hzy3m5q8v2n4k6r9t0w1x2y3"), Some(id));
+            assert_eq!(ticket_text("01HZY3M5Q8V2N4K6R9T0w1x2y3"), None);
+        }
         assert_eq!(
             described(primary_key_type()),
             if cfg!(feature = "ulid-ids") { "ULID" } else { "UUID" }
