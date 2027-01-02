@@ -75,7 +75,7 @@ ulid-ids = [
 features = ["sqlite"]
 
 [dependencies]
-laravel-rust = { version = "0.4", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.6", default-features = false, features = ["database"] }
 package-toolkit-for-rust-laravel = { version = "0.2", features = ["database"] }
 enums-for-rust-laravel = { version = "0.2" }
 lifecycle-for-rust-laravel = { version = "0.2" }
@@ -94,7 +94,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
-laravel-rust = { version = "0.4", default-features = false, features = ["database-sqlite"] }
+laravel-rust = { version = "0.6", default-features = false, features = ["database-sqlite"] }
 testing-for-rust-laravel = { version = "0.2", features = ["schema"] }
 approvals-for-rust-laravel = { version = "0.2" }
 likes-for-rust-laravel = { version = "0.2" }
